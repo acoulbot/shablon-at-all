@@ -272,9 +272,9 @@ const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURL
 
 if (isDirectRun) {
   const server = await createServer({ withScheduler: true });
-  server.listen(config.port, () => {
+  server.listen(config.port, config.host, () => {
     log.info("server.started", {
-      url: `http://localhost:${config.port}`,
+      url: `http://${config.host}:${config.port}`,
       storage: db.kind,
       files: storage.backend,
       schema_version: state.schemaVersion,

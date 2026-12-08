@@ -1,101 +1,55 @@
-# Единый релиз CloudStuff: замена GitHub и обновление сервера
+# CloudStuff — единая платформа
 
-## Состав репозитория
+Публичный домен: `cloudstuff.ru`. Существующий Nginx уже проксирует на `127.0.0.1:3006` и не меняется. Порт `3000` занят TopHitStore и не используется CloudStuff.
 
-- В корне находится Next.js-магазин. Команда `npm start` по-прежнему запускает витрину CloudStuff.
-- В `crm/` находится самостоятельная RuCRM. Она запускается отдельным процессом на порту 3100.
-- `ecosystem.config.cjs` описывает оба процесса PM2. Имя процесса магазина сохранено: `cloudstuff`.
-- `deploy/cloudstuff-outbox.timer` повторяет доставку email и webhook в CRM, если внешняя система временно недоступна.
+## Архитектура
 
-## Что можно заменить в GitHub
+- Один PM2-процесс `cloudstuff`.
+- Next.js storefront + admin слушает `127.0.0.1:3006`.
+- CRM API запускается внутри того же Node.js-процесса и слушает только `127.0.0.1:3101`.
+- CRM workspace доступен в том же origin под `/admin/workspace/`, встроен в родительскую CRM-навигацию и получает короткоживущий одноразовый HMAC SSO assertion от CloudStuff admin.
+- Не используется отдельный PM2 `cloudstuff-crm`, публичный порт 3101 или отдельный `crm.cloudstuff.ru`.
+- Каталог и заказы остаются в текущей SQLite БД магазина. CRM-контакты, диалоги, задачи и сделки остаются в отдельной приватной SQLite БД `/var/lib/cloudstuff-crm/rucrm.db`; они не смешиваются в одну таблицу, но доступны в одной административной панели и связываются подписанными событиями заказов.
 
-Распакуйте архив и загрузите **содержимое папки архива в корень существующего репозитория**, а не саму папку `CLOUDSTUFF_FINAL`. В репозитории на верхнем уровне должны лежать `package.json`, `src/`, `prisma/`, `crm/`, `ecosystem.config.cjs`, `public/` и `README.md`. Сохранение Git-репозитория и его истории предпочтительнее создания нового репозитория.
+## Обновление GitHub на рабочем компьютере — один раз
 
-Не загружайте в GitHub реальные `.env`, базы SQLite, `crm/data/`, резервные копии или `public/uploads/`. Они намеренно исключены из архива и `.gitignore`.
-
-## Перед заменой файлов на сервере — сохранить данные
-
-Нельзя удалять или перезаписывать следующие данные:
-
-1. Корневой `.env` магазина, особенно `DATABASE_URL` и `JWT_SECRET`.
-2. Файл SQLite, на который указывает `DATABASE_URL`.
-3. Каталог `public/uploads/` с фотографиями и пользовательскими файлами.
-4. `crm/.env`, каталог `crm/data/` и файлы CRM (если CRM уже использовалась).
-5. Nginx-конфигурацию текущего домена `cloudstuff.ru`, SSL-сертификаты и DNS.
-
-Сделайте резервные копии БД и `public/uploads` до обновления. Не используйте `rm -rf` для всей рабочей папки.
-
-## Конфигурация
-
-### Магазин: корневой `.env`
-
-Создайте `.env` на основе `.env.example`, но для существующего магазина **сохраните фактический путь к его текущей БД**. Не меняйте `DATABASE_URL` на `file:./dev.db`, если текущая база расположена в другом месте. Задайте `JWT_SECRET`, SMTP-переменные, `ADMIN_EMAIL`, `NEXT_PUBLIC_BASE_URL`, `RUCRM_API_URL`, `CLOUDSTUFF_INTEGRATION_SECRET` и `OUTBOX_CRON_SECRET`.
-
-### CRM: `crm/.env`
-
-Скопируйте `crm/.env.example` в `crm/.env`. Задайте отдельные `SECRET_KEY` (не менее 32 символов), `ADMIN_EMAIL`, `ADMIN_PASSWORD` (не менее 14 символов), `DATA_DIR` и тот же `CLOUDSTUFF_INTEGRATION_SECRET` (не менее 32 символов), который указан у магазина. Если включены Telegram/Wazzup, также укажите отдельные webhook secrets не менее 32 символов. Рекомендуемое значение `PORT=3100`. Для боевой CRM задайте постоянное хранилище `DATA_DIR`, например `/var/lib/cloudstuff-crm`. Не используйте демонстрационный пароль из примера.
-
-Для генерации секретов используйте `openssl rand -hex 32`, генерируя отдельные значения для JWT магазина, сессий CRM, интеграции и cron.
-
-## Сервер: обновление
-
-Текущая конфигурация PM2 использовала Node 20.20.2. Единый релиз включает Next.js 16 и RuCRM, которая требует Node.js 22+. Установите Node.js 22 LTS и используйте его для установки зависимостей, сборки и обоих процессов PM2.
-
-Пример последовательности после того, как обновлённые файлы оказались в `/var/www/cloudstuff`:
+Сначала получить commit с production baseline, который уже был создан на сервере:
 
 ```bash
-cd /var/www/cloudstuff
-
-# Сначала остановить сервисы, чтобы безопасно сделать резервную копию БД
-pm2 stop cloudstuff || true
-pm2 stop cloudstuff-crm || true
-
-# Установить Node 22 через ваш менеджер версий и убедиться, что node/npm/pm2 доступны
-node -v   # должно быть v22.x
-npm -v
-
-# Подготовка зависимостей, проверка Prisma и сборка магазина + проверки CRM
-npm ci
-npx prisma validate
-npm run build
-npm run crm:check
-
-# Проверить DATABASE_URL и состояние миграций перед применением
-npx prisma migrate status
-
-# Применить только новые миграции к существующей базе
-npx prisma migrate deploy
-
-# Запустить/обновить оба приложения под PM2
-export CLOUDSTUFF_NODE22="$(command -v node)"
-pm2 startOrReload ecosystem.config.cjs --update-env
-pm2 save
-pm2 status
+git pull --ff-only origin devin/1778239034-universal-template
 ```
 
-**Важно:** не запускайте `npm run seed`, `prisma migrate reset` или `npm install` с удалением lock-файла на production. Если `prisma migrate status` сообщает, что история миграций не соответствует базе, не запускайте `migrate deploy` вслепую: сначала нужно сопоставить фактическую production-БД с миграциями репозитория. Архив не содержит и не заменяет вашу базу.
-
-## Повторная доставка заявок
-
-Outbox отправляет уведомления сразу после приёма заявки. Для повторов включите systemd timer:
+Затем распаковать overlay-патч в корень этого checkout с заменой файлов, выполнить Git Bash:
 
 ```bash
-sudo install -m 0644 deploy/cloudstuff-outbox.service /etc/systemd/system/
-sudo install -m 0644 deploy/cloudstuff-outbox.timer /etc/systemd/system/
-echo 'OUTBOX_CRON_SECRET=тот-же-секрет-из-корневого-env' | sudo tee /etc/cloudstuff-outbox.env >/dev/null
-sudo chmod 600 /etc/cloudstuff-outbox.env
-sudo systemctl daemon-reload
-sudo systemctl enable --now cloudstuff-outbox.timer
+bash deploy/prepare-prisma-history.sh
+git add -A
+git commit -m "Unify CloudStuff CRM admin workspace"
+git push origin devin/1778239034-universal-template
 ```
 
-Unit не запускает приложение и только отправляет локальный HTTP-запрос; по умолчанию он работает от системного пользователя root. Если на сервере используется отдельная системная учётная запись, при необходимости добавьте `User` и `Group`. Убедитесь, что `/usr/bin/curl` существует (`command -v curl`).
+`prepare-prisma-history.sh` сохраняет старые 19 миграций в `prisma/migrations_archive` для аудита и оставляет в активной истории только baseline `0_init` и последующую миграцию `202612080001_reliable_lead_delivery`. Файл baseline `0_init/migration.sql` из commit `28007a6` не перегенерировать и не заменять.
 
-## CRM-домен
+## Обновление production одной командой
 
-Для `crm.cloudstuff.ru` добавьте DNS A-запись на сервер, настройте TLS и Nginx по шаблону `deploy/cloudstuff-crm-nginx.conf`. Сам магазин остаётся на `cloudstuff.ru`; интеграция между приложениями идёт по внутреннему `http://127.0.0.1:3100` с HMAC-подписью.
+Выполнить от `root` на сервере:
 
-## Важные ограничения этого архива
+```bash
+cd /var/www/cloudstuff && export NVM_DIR="$HOME/.nvm" && source "$NVM_DIR/nvm.sh" && nvm use 22 && git fetch origin devin/1778239034-universal-template && git reset --hard origin/devin/1778239034-universal-template && bash deploy/update-cloudstuff.sh
+```
 
-Архив собран на основе двух предоставленных исходников: ZIP шаблона интернет-магазина и ZIP RuCRM, а также изменений этапов 1–3. Git remote и содержимое `/var/www/cloudstuff` не были предоставлены, поэтому нельзя гарантировать, что схема production-БД и текущая версия приложения полностью совпадают с приложенными исходниками. Код магазина использует схему из `prisma/schema.prisma` и добавленную миграцию доставки заявок; перенос на неизвестную схему требует отдельного сопоставления. Существующие данные не включены в архив.
+Скрипт:
 
-В проекте оставлен существующий checkout-код. Перед включением дистанционного оформления для товарных категорий, подпадающих под ограничения законодательства РФ, требуется правовая классификация ассортимента и настройка разрешённых сценариев.
+1. Проверяет ветку, активную историю миграций, Node.js, PM2, секреты и свободные порты.
+2. Сначала сохраняет `.env`, `crm/.env`, SQLite БД магазина, CRM data (если уже есть) и `public/uploads`.
+3. Настраивает только loopback endpoint и embedded-режим; существующие секреты не генерируются и не заменяются.
+4. Устанавливает зависимости из lockfile.
+5. Проверяет Prisma-схему и помечает единственную ошибочную историческую миграцию `20260430143627_init` как rolled back. Она упала на первом `CREATE TABLE Admin`, потому что таблица уже есть.
+6. Применяет единственную новую migration `202612080001_reliable_lead_delivery` поверх baseline. Не запускает `db push`, `migrate reset` или seed.
+7. Выполняет CRM-модульные проверки и инициализирует отдельную CRM SQLite базу.
+8. Собирает Next.js и перезапускает только PM2 `cloudstuff` на `127.0.0.1:3006`; внутренний CRM listener на `127.0.0.1:3101` стартует в том же процессе.
+9. Настраивает повторную доставку outbox через systemd timer.
+
+Скрипт не останавливает и не перезапускает другие PM2-приложения, не использует порт 3000 и не меняет Nginx. `.env`, `crm/.env`, БД, пользовательские загрузки и CRM data исключены из Git-патча.
+
+**Не использовать в production:** `prisma migrate reset`, `prisma db push`, `npm run seed`, `git clean -fd`.

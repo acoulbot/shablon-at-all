@@ -1,6 +1,7 @@
 node_modules/
 data/
 data-test/
+data-test-*/
 .env
 *.log
 .DS_Store

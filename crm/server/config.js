@@ -1,9 +1,12 @@
 /** Конфигурация из окружения. Файл .env читается вручную — без зависимостей. */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CRM_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function loadDotEnv() {
-  const file = path.resolve(process.cwd(), ".env");
+  const file = path.join(CRM_ROOT, ".env");
   if (!fs.existsSync(file)) return;
   for (const line of fs.readFileSync(file, "utf8").split("\n")) {
     const trimmed = line.trim();
@@ -12,17 +15,22 @@ function loadDotEnv() {
     if (eq === -1) continue;
     const key = trimmed.slice(0, eq).trim();
     const value = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (!(key in process.env)) process.env[key] = value;
+    // Blank CRM template values must not shadow the root CloudStuff .env.
+    if (!(key in process.env) && value !== "") process.env[key] = value;
   }
 }
 loadDotEnv();
 
 const bool = (v, fallback) => (v === undefined ? fallback : /^(1|true|yes|да)$/i.test(v));
 
+const configuredDataDir = process.env.DATA_DIR || "./data";
+
 export const config = {
-  port: Number(process.env.PORT || 3000),
+  port: Number(process.env.CRM_PORT || process.env.PORT || 3101),
+  host: process.env.CRM_HOST || "127.0.0.1",
+  embeddedMode: bool(process.env.CLOUDSTUFF_EMBEDDED, false),
   secret: process.env.SECRET_KEY || "dev-secret-change-me",
-  dataDir: process.env.DATA_DIR || "./data",
+  dataDir: path.isAbsolute(configuredDataDir) ? configuredDataDir : path.resolve(CRM_ROOT, configuredDataDir),
   publicUrl: process.env.PUBLIC_URL || "",
 
   admin: {
@@ -92,7 +100,8 @@ export const config = {
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS || 12),
 
   smtpUrl: process.env.SMTP_URL || "",
-  mailFrom: process.env.MAIL_FROM || "noreply@example.ru",
+  smtpApiKey: process.env.SMTP_API_KEY || "",
+  mailFrom: process.env.MAIL_FROM || process.env.SMTP_FROM_EMAIL || "noreply@example.ru",
   smsUrl: process.env.SMS_URL || "",
 
   telegram: {

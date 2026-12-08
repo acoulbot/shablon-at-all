@@ -7,16 +7,26 @@ import { config } from "./config.js";
 import { log } from "./logger.js";
 
 export async function sendEmail(to, subject, text) {
-  if (!config.smtpUrl) {
+  if (!config.smtpUrl || !config.smtpApiKey) {
+    if (config.isProd) throw new Error("Для CRM не настроен общий почтовый API CloudStuff");
     log.info("notify.dev", { channel: "email", to, subject, text });
     return { ok: true, dev: true };
   }
-  const res = await fetch(config.smtpUrl, {
+
+  const html = `<div style="font-family:Arial,sans-serif;white-space:pre-wrap">${String(text ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char])}</div>`;
+  const response = await fetch(`${config.smtpUrl.replace(/\/$/, "")}/api/emails`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ from: config.mailFrom, to, subject, text }),
-  }).catch((err) => ({ ok: false, statusText: err.message }));
-  return { ok: Boolean(res.ok) };
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.smtpApiKey}`,
+    },
+    body: JSON.stringify({ from_email: config.mailFrom, to, subject, html }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Почтовый сервис CRM отклонил письмо (HTTP ${response.status})`);
+  }
+  return { ok: true };
 }
 
 export async function sendSms(phone, text) {

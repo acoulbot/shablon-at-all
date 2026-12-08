@@ -13,6 +13,8 @@ import { HttpError, clientIp, del, get, post, rateLimit, readRaw } from "../http
 import { log } from "../logger.js";
 import { guessContentType, isAllowedUpload, safeFilename, storage } from "../storage.js";
 
+const fileUrl = (id) => `${config.embeddedMode ? "/admin/workspace" : ""}/api/files/${id}`;
+
 /** Разбор multipart/form-data — минимальный, ровно под одно поле file. */
 export function parseMultipart(buffer, contentType) {
   const boundaryMatch = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || "");
@@ -94,7 +96,7 @@ post("/api/files", async ({ req, user }) => {
 
   return {
     status: 201,
-    data: { ...attachment, url: `/api/files/${attachment.id}`, degraded: Boolean(saved.degraded) },
+    data: { ...attachment, url: fileUrl(attachment.id), degraded: Boolean(saved.degraded) },
   };
 }, { auth: true, rawBody: true });
 
@@ -134,7 +136,7 @@ get("/api/files", async ({ query }) => {
         limit: 100,
       })
     : await repo.list("attachments", { limit: 100 });
-  return { data: rows.map((row) => ({ ...row, url: `/api/files/${row.id}` })) };
+  return { data: rows.map((row) => ({ ...row, url: fileUrl(row.id) })) };
 }, { auth: true });
 
 del("/api/files/:id", async ({ params, user, req }) => {

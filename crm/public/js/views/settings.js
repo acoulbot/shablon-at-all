@@ -17,7 +17,8 @@ const REQUIRED_FIELD_LABELS = {
 
 export async function renderSettings(page) {
   const { user } = state;
-  const origin = location.origin;
+  const apiBase = (document.querySelector('meta[name="api-base"]')?.content || "").replace(/\/$/, "");
+  const origin = `${location.origin}${apiBase}`;
   const isManager = ["admin", "manager"].includes(user.role);
 
   const line = (label, value) =>

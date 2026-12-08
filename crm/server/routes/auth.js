@@ -1,4 +1,5 @@
-/** Регистрация с подтверждением e-mail и телефона, вход, профиль. */
+/** Авторизация CRM: standalone режим и доверенный вход из единой админки CloudStuff. */
+import crypto from "node:crypto";
 import { config } from "../config.js";
 import { db, nowIso, repo } from "../db.js";
 import {
@@ -14,7 +15,54 @@ const publicUser = (u) => ({
   email_verified: Boolean(u.email_verified), phone_verified: Boolean(u.phone_verified),
 });
 
+const consumedCloudStuffNonces = new Map();
+const denyStandaloneAuth = () => {
+  if (config.embeddedMode) throw new HttpError(404, "Используйте вход через панель CloudStuff");
+};
+
+function verifyCloudStuffAssertion(assertion) {
+  if (typeof assertion !== "string") return null;
+  const [encoded, supplied, extra] = assertion.split(".");
+  if (!encoded || !supplied || extra) return null;
+  const secret = config.cloudstuff.integrationSecret;
+  if (!secret || secret.length < 32) return null;
+  const expected = crypto.createHmac("sha256", secret).update(encoded).digest("base64url");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    const now = Date.now();
+    if (payload.iss !== "cloudstuff" || payload.aud !== "cloudstuff-crm") return null;
+    if (payload.role !== "admin" || !payload.sub || !payload.email || !payload.nonce) return null;
+    if (!Number.isFinite(payload.iat) || !Number.isFinite(payload.exp)) return null;
+    if (payload.iat > now + 5000 || payload.exp < now || payload.exp - payload.iat > 60000) return null;
+    return payload;
+  } catch { return null; }
+}
+
+post("/api/auth/cloudstuff-sso", async ({ body, req }) => {
+  if (!config.embeddedMode) throw new HttpError(404, "Единый вход не включён");
+  rateLimit(`cloudstuff-sso:${clientIp(req)}`, 30, 60000);
+  const assertion = verifyCloudStuffAssertion(body.assertion);
+  if (!assertion) throw new HttpError(401, "Недействительное подтверждение CloudStuff");
+  for (const [nonce, expires] of consumedCloudStuffNonces) {
+    if (expires < Date.now()) consumedCloudStuffNonces.delete(nonce);
+  }
+  if (consumedCloudStuffNonces.has(assertion.nonce)) throw new HttpError(401, "Подтверждение уже использовано");
+  consumedCloudStuffNonces.set(assertion.nonce, assertion.exp);
+  const email = String(assertion.email).trim().toLowerCase();
+  if (email !== config.admin.email) throw new HttpError(403, "Администратор не сопоставлен с RuCRM");
+  const user = await findUserByEmail(email);
+  if (!user || user.role !== "admin" || !user.is_active || !isVerified(user)) {
+    throw new HttpError(403, "Учётная запись CRM администратора не готова");
+  }
+  await audit(user.id, "cloudstuff_sso", "user", user.id, { source: "cloudstuff_admin" }, clientIp(req));
+  return { data: { access_token: signToken({ uid: user.id, role: user.role }), user: publicUser(user) } };
+});
+
 post("/api/auth/register", async ({ body, req }) => {
+  denyStandaloneAuth();
   rateLimit(`register:${clientIp(req)}`, 10, 60_000);
 
   const email = String(body.email || "").trim().toLowerCase();
@@ -53,6 +101,7 @@ post("/api/auth/register", async ({ body, req }) => {
 });
 
 post("/api/auth/verify", async ({ body, req }) => {
+  denyStandaloneAuth();
   rateLimit(`verify:${clientIp(req)}`, 30, 60_000);
   const user = await findUserByEmail(body.email);
   if (!user) throw new HttpError(404, "Пользователь не найден");
@@ -73,6 +122,7 @@ post("/api/auth/verify", async ({ body, req }) => {
 });
 
 post("/api/auth/resend", async ({ body, req }) => {
+  denyStandaloneAuth();
   rateLimit(`resend:${clientIp(req)}`, 5, 60_000);
   const user = await findUserByEmail(body.email);
   if (!user) throw new HttpError(404, "Пользователь не найден");
@@ -83,6 +133,7 @@ post("/api/auth/resend", async ({ body, req }) => {
 });
 
 post("/api/auth/login", async ({ body, req }) => {
+  denyStandaloneAuth();
   rateLimit(`login:${clientIp(req)}`, 10, 60_000);
   const user = await findUserByEmail(body.email);
   if (!user || !verifyPassword(String(body.password || ""), user.password_hash)) {
