@@ -15,11 +15,23 @@
     "backup": "node scripts/backup.js",
     "restore-check": "node scripts/restore-check.js",
     "lint": "node tools/lint.js",
-    "test": "node --test test/*.test.js",
+    "test": "node scripts/run-tests.js",
     "check": "npm run lint && npm test",
     "reset": "node -e \"import('node:fs').then(fs=>{fs.rmSync('data',{recursive:true,force:true});console.log('База очищена')})\""
   },
   "dependencies": {},
-  "keywords": ["crm", "152-fz", "telegram", "whatsapp", "omnichannel", "postgresql", "s3", "tasks", "import", "amocrm", "bitrix24"],
+  "keywords": [
+    "crm",
+    "152-fz",
+    "telegram",
+    "whatsapp",
+    "omnichannel",
+    "postgresql",
+    "s3",
+    "tasks",
+    "import",
+    "amocrm",
+    "bitrix24"
+  ],
   "license": "UNLICENSED"
 }

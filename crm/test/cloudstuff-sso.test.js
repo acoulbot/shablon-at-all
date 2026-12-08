@@ -15,6 +15,8 @@ process.env.CLOUDSTUFF_EMBEDDED = "1";
 process.env.ADMIN_EMAIL = adminEmail;
 process.env.ADMIN_PASSWORD = "CloudStuff-Test-Admin-Password-2026";
 process.env.NODE_ENV = "test";
+// Этот тест использует собственный локальный SMTP mock.
+process.env.CRM_TEST_ALLOW_MAIL_MOCK = "1";
 
 const receivedMail = [];
 const mailServer = http.createServer(async (req, res) => {

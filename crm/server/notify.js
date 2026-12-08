@@ -7,6 +7,12 @@ import { config } from "./config.js";
 import { log } from "./logger.js";
 
 export async function sendEmail(to, subject, text) {
+  // В тестах не обращаемся к реальному почтовому API.
+  // Отдельный SSO-тест разрешает только собственный локальный SMTP mock.
+  if (process.env.NODE_ENV === "test" && process.env.CRM_TEST_ALLOW_MAIL_MOCK !== "1") {
+    log.info("notify.dev", { channel: "email", to, subject, text });
+    return { ok: true, dev: true };
+  }
   if (!config.smtpUrl || !config.smtpApiKey) {
     if (config.isProd) throw new Error("Для CRM не настроен общий почтовый API CloudStuff");
     log.info("notify.dev", { channel: "email", to, subject, text });
@@ -30,6 +36,11 @@ export async function sendEmail(to, subject, text) {
 }
 
 export async function sendSms(phone, text) {
+  // В тестах SMS всегда имитируется, реальный провайдер не вызывается.
+  if (process.env.NODE_ENV === "test") {
+    log.info("notify.dev", { channel: "sms", to: phone, text });
+    return { ok: true, dev: true };
+  }
   if (!config.smsUrl) {
     log.info("notify.dev", { channel: "sms", to: phone, text });
     return { ok: true, dev: true };
