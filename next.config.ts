@@ -25,6 +25,14 @@ if (IS_STAGING) {
 
 const nextConfig: NextConfig = {
   compress: true,
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/admin/workspace", destination: "http://127.0.0.1:3101/" },
+        { source: "/admin/workspace/:path*", destination: "http://127.0.0.1:3101/:path*" },
+      ],
+    };
+  },
   headers: async () => [
     {
       source: "/(.*)",

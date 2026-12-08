@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, startTransition } from "react";
+import { useState, useEffect, useCallback, useRef, startTransition } from "react";
 import Link from "next/link";
 
 interface Category {
@@ -111,7 +111,7 @@ const statusLabels: Record<string, string> = {
   cancelled: "Отменён",
 };
 
-type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "leads" | "settings" | "site-editor";
+type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "leads" | "settings" | "site-editor" | "crm-dashboard" | "crm-inbox" | "crm-clients" | "crm-deals" | "crm-tasks";
 
 interface LeadDelivery {
   id: string;
@@ -215,7 +215,7 @@ function LeadsPanel({ token }: { token: string }) {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold text-text-dark">Единый центр заявок</h2>
-          <p className="text-sm text-text-gray mt-1">Заказы, быстрые заявки и обратные звонки с контролем доставки в почту и RuCRM.</p>
+          <p className="text-sm text-text-gray mt-1">Заказы, быстрые заявки и обратные звонки с контролем доставки в почту и CRM.</p>
         </div>
         <button onClick={() => void load()} className="px-4 py-2 rounded-lg border border-border bg-bg-white text-sm hover:border-primary">Обновить</button>
       </div>
@@ -226,7 +226,7 @@ function LeadsPanel({ token }: { token: string }) {
           <p className="text-xs mt-1">{notificationConfigured ? "Настройки SMTP и получателя заданы" : "Не заданы ADMIN_EMAIL, SMTP_SERVICE_URL и/или SMTP_API_KEY"}</p>
         </div>
         <div className={`rounded-xl border p-4 ${integrationConfigured ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-          <p className="font-semibold text-sm">Интеграция RuCRM</p>
+          <p className="font-semibold text-sm">CRM-синхронизация</p>
           <p className="text-xs mt-1">{integrationConfigured ? "Адрес CRM и ключ интеграции заданы" : "Не заданы RUCRM_API_URL и/или CLOUDSTUFF_INTEGRATION_SECRET"}</p>
         </div>
       </div>
@@ -259,7 +259,7 @@ function LeadsPanel({ token }: { token: string }) {
               {lead.address && <p className="text-xs text-text-gray">Адрес: {lead.address}</p>}
               {lead.comment && <p className="text-sm text-text-gray">Комментарий: {lead.comment}</p>}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 border-t border-border pt-3">
-                {([ ["email", "Почта администрации", lead.deliveries.email], ["rucrm", "RuCRM", lead.deliveries.rucrm] ] as const).map(([key, label, delivery]) => (
+                {([ ["email", "Почта администрации", lead.deliveries.email], ["rucrm", "CRM", lead.deliveries.rucrm] ] as const).map(([key, label, delivery]) => (
                   <div key={key} className="rounded-lg bg-bg-light p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-text-dark">{label}</span>
@@ -415,6 +415,66 @@ function OperationsPanel({ orders, token, updateOrderStatus }: {
   );
 }
 
+
+const CRM_ROUTES: Record<Extract<TabType, `crm-${string}`>, string> = {
+  "crm-dashboard": "/", "crm-inbox": "/inbox", "crm-clients": "/contacts",
+  "crm-deals": "/deals", "crm-tasks": "/tasks",
+};
+
+function CrmWorkspace({ token, route }: { token: string; route: string }) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const routeRef = useRef(route);
+  const ssoInFlightRef = useRef(false);
+  const [connectionError, setConnectionError] = useState("");
+
+  useEffect(() => {
+    routeRef.current = route;
+    frameRef.current?.contentWindow?.postMessage({ type: "CLOUDSTUFF_CRM_NAVIGATE", path: route }, window.location.origin);
+  }, [route]);
+
+  useEffect(() => {
+    let disposed = false;
+    const onMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
+      if (event.data?.type !== "CLOUDSTUFF_CRM_READY" || ssoInFlightRef.current) return;
+      ssoInFlightRef.current = true;
+      try {
+        const response = await fetch("/api/admin/crm-sso", {
+          method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.assertion) throw new Error(data.error || "Не удалось подтвердить администратора CloudStuff");
+        if (disposed) return;
+        setConnectionError("");
+        frameRef.current?.contentWindow?.postMessage({
+          type: "CLOUDSTUFF_CRM_SSO", assertion: data.assertion, path: routeRef.current,
+        }, window.location.origin);
+      } catch (error) {
+        if (!disposed) setConnectionError(error instanceof Error ? error.message : "Ошибка подключения CRM");
+      } finally {
+        ssoInFlightRef.current = false;
+      }
+    };
+    window.addEventListener("message", onMessage);
+    frameRef.current?.contentWindow?.postMessage({ type: "CLOUDSTUFF_PARENT_PING" }, window.location.origin);
+    return () => { disposed = true; window.removeEventListener("message", onMessage); };
+  }, [token]);
+
+  const pingCrmFrame = () => {
+    frameRef.current?.contentWindow?.postMessage({ type: "CLOUDSTUFF_PARENT_PING" }, window.location.origin);
+  };
+
+  return (
+    <section className="space-y-3">
+      {connectionError && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{connectionError}</div>}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_8px_28px_rgba(38,59,71,.035)]">
+        <iframe ref={frameRef} title="Рабочее пространство CloudStuff" src="/admin/workspace/" onLoad={pingCrmFrame}
+          className="block w-full border-0" style={{ height: "calc(100vh - 190px)", minHeight: 680 }} referrerPolicy="same-origin" />
+      </div>
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
@@ -534,7 +594,11 @@ export default function AdminPage() {
     }
   };
 
-  const logout = () => { setToken(""); localStorage.removeItem("admin_token"); };
+  const logout = () => {
+    setToken("");
+    localStorage.removeItem("admin_token");
+    localStorage.removeItem("rucrm.token");
+  };
 
   // Category CRUD
   const uploadCatIcon = async (file: File) => {
@@ -1043,8 +1107,15 @@ export default function AdminPage() {
 
   const topCategories = categories.filter((c) => !c.parentId);
   const navGroups: { title: string; items: { id: TabType; label: string; hint: string; icon: string }[] }[] = [
-    { title: "РАБОЧИЙ СТОЛ", items: [{ id: "analytics", label: "Обзор", hint: "Состояние магазина", icon: "⌂" }] },
-    { title: "ОПЕРАЦИИ", items: [{ id: "leads", label: "Заявки и заказы", hint: "Обращения и история", icon: "↗" }] },
+    { title: "РАБОЧИЙ СТОЛ", items: [{ id: "analytics", label: "Обзор", hint: "Состояние магазина и продаж", icon: "⌂" }] },
+    { title: "CRM", items: [
+      { id: "crm-dashboard", label: "Рабочее пространство", hint: "Общий обзор CRM", icon: "◇" },
+      { id: "crm-inbox", label: "Диалоги", hint: "Входящие обращения и каналы", icon: "▤" },
+      { id: "crm-clients", label: "Клиенты", hint: "Контакты и история", icon: "♙" },
+      { id: "crm-deals", label: "Сделки", hint: "Воронки и этапы", icon: "⊞" },
+      { id: "crm-tasks", label: "Задачи", hint: "Поручения и напоминания", icon: "✓" },
+    ] },
+    { title: "ПРОДАЖИ", items: [{ id: "leads", label: "Заявки и заказы", hint: "Заказы магазина и контроль доставки", icon: "↗" }] },
     { title: "КАТАЛОГ", items: [
       { id: "products", label: "Товары", hint: "Карточки и остатки", icon: "▦" },
       { id: "categories", label: "Категории", hint: "Структура каталога", icon: "▤" },
@@ -1058,7 +1129,6 @@ export default function AdminPage() {
     { title: "СИСТЕМА", items: [{ id: "settings", label: "Настройки", hint: "Доступ и параметры", icon: "⚙" }] },
   ];
   const activeNavItem = navGroups.flatMap((group) => group.items).find((item) => item.id === activeTab);
-  const crmUrl = process.env.NEXT_PUBLIC_RUCRM_URL;
 
   return (
     <div className="cs-admin-shell min-h-screen bg-[#F4F7F9] text-slate-800">
@@ -1069,7 +1139,6 @@ export default function AdminPage() {
             <div className="min-w-0"><p className="truncate text-[15px] font-extrabold tracking-tight text-slate-800">CloudStuff</p><p className="text-[10px] font-medium uppercase tracking-[.14em] text-slate-400">Панель управления</p></div>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
-            {crmUrl && <a href={crmUrl} target="_blank" rel="noopener noreferrer" className="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#9bb8c7] hover:text-[#527e92] sm:inline-flex">Открыть RuCRM ↗</a>}
             <Link href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#9bb8c7] hover:text-[#527e92]">Открыть сайт ↗</Link>
             <button onClick={logout} className="rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50">Выйти</button>
           </div>
@@ -1098,16 +1167,15 @@ export default function AdminPage() {
               ))}
             </nav>
             <div className="mt-4 hidden rounded-xl bg-[#f5f8fa] p-3 lg:block">
-              <p className="text-[10px] font-bold text-slate-600">Клиентская работа — в RuCRM</p>
-              <p className="mt-1 text-[9px] leading-relaxed text-slate-400">Контакты, сделки и задачи ведутся в отдельной CRM, чтобы не дублировать данные магазина.</p>
-              {crmUrl ? <a href={crmUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#628ba0]">Перейти в RuCRM ↗</a> : <span className="mt-2 block text-[9px] text-amber-700">Адрес CRM будет добавлен в настройках окружения.</span>}
+              <p className="text-[10px] font-bold text-slate-600">Единое рабочее пространство</p>
+              <p className="mt-1 text-[9px] leading-relaxed text-slate-400">Клиенты, диалоги, сделки и задачи доступны прямо в панели CloudStuff.</p>
             </div>
           </aside>
 
           <main className="min-w-0 space-y-5">
             <div className="flex flex-col gap-2 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between">
               <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#7898a8]">CLOUDSTUFF / ADMIN</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-800">{activeNavItem?.label || "Панель управления"}</h1><p className="mt-1 text-xs text-slate-500">{activeNavItem?.hint || "Управление магазином"}</p></div>
-              <span className="text-[10px] text-slate-400">Рабочая зона магазина</span>
+              <span className="text-[10px] text-slate-400">Единая платформа CloudStuff</span>
             </div>
             <div className="min-w-0 space-y-5">
               {/* Overview */}
@@ -1139,7 +1207,10 @@ export default function AdminPage() {
                 </>
               )}
 
-              {/* Unified operations workspace */}
+              {/* CRM-разделы встроены в общую навигацию и используют SSO администратора CloudStuff. */}
+              {activeTab.startsWith("crm-") && <CrmWorkspace token={token} route={CRM_ROUTES[activeTab as Extract<TabType, `crm-${string}`>]} />}
+
+              {/* Единое рабочее пространство продаж */}
               {activeTab === "leads" && <OperationsPanel orders={orders} token={token} updateOrderStatus={updateOrderStatus} />}
 
         {/* Categories */}

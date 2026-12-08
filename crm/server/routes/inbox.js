@@ -4,6 +4,7 @@ import { audit } from "../auth.js";
 import { HttpError, clientIp, get, patch, post } from "../http.js";
 import { CHANNELS } from "../channels.js";
 import { reply } from "../inbox.js";
+import { config } from "../config.js";
 
 get("/api/inbox/conversations", async ({ query, user }) => {
   const conditions = [];
@@ -54,7 +55,7 @@ post("/api/inbox/conversations/:id/reply", async ({ params, body, user, req }) =
     const attachment = await repo.byId("attachments", body.attachment_id);
     if (!attachment) throw new HttpError(404, "Вложение не найдено");
     attachmentId = attachment.id;
-    attachmentUrl = `/api/files/${attachment.id}`;
+    attachmentUrl = `${config.embeddedMode ? "/admin/workspace" : ""}/api/files/${attachment.id}`;
   }
   if (!text && !attachmentUrl) throw new HttpError(400, "Пустое сообщение");
 

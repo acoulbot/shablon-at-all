@@ -35,6 +35,8 @@ export const mount = (host, ...nodes) => {
 
 /* ---------- API ---------- */
 const TOKEN_KEY = "rucrm.token";
+const API_BASE = (document.querySelector('meta[name="api-base"]')?.content || "").replace(/\/$/, "");
+const apiUrl = (path) => `${API_BASE}/api${path}`;
 export const token = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (v) => (v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY)),
@@ -42,7 +44,7 @@ export const token = {
 
 /** Загрузка файла: тело сырое, имя уходит заголовком — так проще и на сервере. */
 export async function upload(path, file, extraHeaders = {}) {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(apiUrl(path), {
     method: "POST",
     headers: {
       "Content-Type": file.type || "application/octet-stream",
@@ -58,7 +60,7 @@ export async function upload(path, file, extraHeaders = {}) {
 }
 
 export async function api(path, { method = "GET", body, signal } = {}) {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(apiUrl(path), {
     method,
     signal,
     headers: {

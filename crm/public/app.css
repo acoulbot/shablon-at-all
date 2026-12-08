@@ -415,3 +415,12 @@ textarea { resize: vertical; min-height: 74px; }
   .gate { grid-template-columns: 1fr; }
   .gate-art { display: none; }
 }
+
+
+/* Встроенный режим: навигация находится в общей панели CloudStuff. */
+html.cloudstuff-embedded, html.cloudstuff-embedded body { min-height: 100%; height: auto; overflow: auto; }
+html.cloudstuff-embedded .shell { display: block; min-height: 0; }
+html.cloudstuff-embedded .rail, html.cloudstuff-embedded .topbar { display: none !important; }
+html.cloudstuff-embedded .canvas { min-height: 0; }
+html.cloudstuff-embedded .page { max-width: none; width: 100%; padding: 18px 22px 40px; }
+@media (max-width: 700px) { html.cloudstuff-embedded .page { padding: 14px 12px 28px; } }

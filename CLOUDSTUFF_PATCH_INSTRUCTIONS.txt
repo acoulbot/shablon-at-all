@@ -1,0 +1,59 @@
+CLOUDSTUFF — ЕДИНАЯ АДМИНКА И ВСТРОЕННАЯ CRM
+
+Назначение
+Патч накладывается поверх ветки devin/1778239034-universal-template, содержащей commit 28007a6 с production baseline prisma/migrations/0_init/migration.sql. Патч не включает baseline SQL намеренно: файл уже создан из фактической схемы dev.db и находится в GitHub. Не перегенерируйте, не удаляйте и не заменяйте его.
+
+Архитектура результата
+- Один публичный сайт: https://cloudstuff.ru.
+- Один PM2-процесс: cloudstuff.
+- Next.js storefront + единая admin-панель слушают 127.0.0.1:3006 (существующий Nginx upstream уже настроен на этот порт).
+- Встроенный CRM API слушает только 127.0.0.1:3101 внутри того же Node.js-процесса; Next.js проксирует его same-origin под /admin/workspace/.
+- Отдельного PM2-процесса cloudstuff-crm, отдельного публичного порта 3101 и crm.cloudstuff.ru не создаётся.
+- Порт 3000 не используется: он принадлежит /var/www/tophitstore.
+- Витрина/каталог/заказы остаются в dev.db; CRM-сущности находятся в отдельной приватной SQLite базе /var/lib/cloudstuff-crm/rucrm.db. Сотрудник работает через одну админку и один вход, но физически базы остаются раздельными.
+
+ШАГ A — WINDOWS, ЛОКАЛЬНЫЙ GIT CHECKOUT
+1. Откройте Git Bash в корне локального репозитория shablon-at-all.
+2. Выполните:
+
+   git fetch origin
+   git switch devin/1778239034-universal-template 2>/dev/null || git switch -c devin/1778239034-universal-template --track origin/devin/1778239034-universal-template
+   git pull --ff-only origin devin/1778239034-universal-template
+
+3. Распакуйте содержимое CLOUDSTUFF_PATCH.zip непосредственно в корень репозитория с заменой файлов. Не распаковывайте в дополнительную вложенную папку.
+4. Убедитесь, что baseline на месте:
+
+   test -s prisma/migrations/0_init/migration.sql
+
+5. В Git Bash выполните:
+
+   bash deploy/prepare-prisma-history.sh
+   git add -A
+   git commit -m "Unify CloudStuff CRM admin workspace"
+   git push origin devin/1778239034-universal-template
+
+Скрипт prepare-prisma-history.sh переносит 19 прежних миграций из активного prisma/migrations в prisma/migrations_archive для аудита. В активном каталоге остаются только baseline 0_init и новая миграция 202612080001_reliable_lead_delivery. Старые SQL не удаляются.
+
+ШАГ B — PRODUCTION SERVER
+После успешного push в GitHub выполнить от root одной командой:
+
+cd /var/www/cloudstuff && export NVM_DIR="$HOME/.nvm" && source "$NVM_DIR/nvm.sh" && nvm use 22 && git fetch origin devin/1778239034-universal-template && git reset --hard origin/devin/1778239034-universal-template && bash deploy/update-cloudstuff.sh
+
+Скрипт обновления:
+- сначала резервирует корневой .env, crm/.env, SQLite-магазин, CRM data (если есть) и public/uploads;
+- проверяет Node.js 22, конфигурацию и свободные порты 3006/3101;
+- устанавливает зависимости npm ci;
+- восстанавливает временно каталог старой неудачной миграции из prisma/migrations_archive, помечает запись 20260430143627_init как rolled back и удаляет временный каталог;
+- применяет только migration 202612080001_reliable_lead_delivery поверх уже зарегистрированного baseline 0_init;
+- запускает проверки CRM, миграции CRM DB и production build Next.js;
+- только после успешной сборки запускает один PM2-процесс cloudstuff;
+- включает systemd timer для повторной доставки outbox.
+
+Команда не использует origin/main, не запускает prisma migrate reset, prisma db push или seed, не меняет Nginx, не занимает 3000 и не перезапускает другие PM2-приложения.
+
+ВАЖНО
+- Не удаляйте /var/www/cloudstuff/dev.db, .env, crm/.env, /var/lib/cloudstuff-crm или public/uploads.
+- Не выполняйте git clean -fd.
+- Сохраните пароль из /root/cloudstuff-crm-credentials.txt, но для работы через CloudStuff SSO отдельный вход CRM не понадобится.
+- Если сборка или миграция остановится, не повторяйте deploy скрипт вслепую: пришлите последнюю ошибку и путь резервной копии.
+- Полная сборка Next.js в среде подготовки патча не выполнялась из-за недоступности npm registry. Серверный скрипт собирает проект до замены PM2 процесса, поэтому при ошибке не стартует частичная версия.

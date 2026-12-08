@@ -30,7 +30,7 @@ const currentPath = () => (location.hash || "#/").slice(1).split("?")[0] || "/";
 export function toggleTheme() {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
-  localStorage.setItem("rucrm.theme", next);
+  localStorage.setItem("cloudstuff.crm.theme", next);
   return next;
 }
 
@@ -38,7 +38,7 @@ export function toggleTheme() {
 function rail(active) {
   const { user, stats } = state;
   return h("aside", { class: "rail" },
-    h("div", { class: "rail-brand" }, h("div", { class: "mark" }, "R"), h("b", {}, "RuCRM")),
+    h("div", { class: "rail-brand" }, h("div", { class: "mark" }, "CS"), h("b", {}, "CloudStuff")),
 
     h("button", { class: "rail-search", onclick: openPalette },
       h("span", {}, "⌕"), h("span", {}, "Поиск"), h("kbd", {}, "⌘K")
@@ -197,12 +197,47 @@ async function refreshStats() {
   } catch { /* тихо: счётчик не критичен */ }
 }
 
+/* ---------- Встраивание в единую админку CloudStuff ---------- */
+const embeddedInCloudStuff = window.parent !== window;
+if (embeddedInCloudStuff) document.documentElement.classList.add("cloudstuff-embedded");
+
+window.addEventListener("message", async (event) => {
+  if (!embeddedInCloudStuff || event.origin !== window.location.origin || event.source !== window.parent) return;
+  const message = event.data || {};
+  if (message.type === "CLOUDSTUFF_PARENT_PING") {
+    window.parent.postMessage({ type: "CLOUDSTUFF_CRM_READY" }, window.location.origin);
+    return;
+  }
+  if (message.type === "CLOUDSTUFF_CRM_SSO" && typeof message.assertion === "string") {
+    try {
+      const session = await api("/auth/cloudstuff-sso", { method: "POST", body: { assertion: message.assertion } });
+      token.set(session.access_token);
+      state.user = session.user;
+      go(typeof message.path === "string" ? message.path : "/");
+      await render();
+    } catch (error) {
+      mount(root(), h("div", { class: "empty" }, `Не удалось подключить рабочее пространство: ${error.message}`));
+    }
+    return;
+  }
+  if (message.type === "CLOUDSTUFF_CRM_NAVIGATE" && typeof message.path === "string" && state.user) {
+    go(message.path);
+    await render();
+  }
+});
+
 /* ---------- Старт ---------- */
 window.addEventListener("hashchange", render);
 
 (async function boot() {
+  if (!embeddedInCloudStuff) {
+    mount(root(), h("div", { class: "empty" }, "CRM доступна через административную панель CloudStuff."));
+    return;
+  }
   if (token.get()) {
     try { state.user = await api("/auth/me"); } catch { token.set(null); }
   }
-  render();
+  if (!state.user) mount(root(), h("div", { class: "empty" }, "Подключаем рабочее пространство CloudStuff…"));
+  else await render();
+  window.parent.postMessage({ type: "CLOUDSTUFF_CRM_READY" }, window.location.origin);
 })();

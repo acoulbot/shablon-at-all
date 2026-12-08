@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "start": "node server/unified.mjs",
     "lint": "eslint",
     "seed": "npx tsx prisma/seed.ts",
     "postinstall": "npx prisma generate",
@@ -19,7 +19,8 @@
     "crm:check": "npm --prefix crm run check",
     "crm:test": "npm --prefix crm test",
     "crm:migrate": "npm --prefix crm run migrate",
-    "check": "npm run db:validate && npm run lint && npm run crm:check"
+    "check": "npm run db:validate && npm run lint && npm run crm:check",
+    "migrate": "prisma migrate deploy"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"
