@@ -1,7 +1,11 @@
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString("hex");
+const configuredSecret = process.env.JWT_SECRET?.trim();
+if (process.env.NODE_ENV === "production" && (!configuredSecret || configuredSecret.length < 32 || /replace|change-me|your-secret/i.test(configuredSecret))) {
+  throw new Error("В production необходимо задать JWT_SECRET длиной не менее 32 символов в корневом .env");
+}
+const JWT_SECRET = configuredSecret || crypto.randomBytes(32).toString("hex");
 
 export function signToken(payload: { id: string; username?: string; email?: string; role: "admin" | "user" }): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "30d" });

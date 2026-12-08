@@ -81,11 +81,16 @@ function slugify(text) {
 // Use better-sqlite3 directly
 import Database from "better-sqlite3";
 import { fileURLToPath } from "url";
-import { dirname, join } from "path";
+import { dirname, join, isAbsolute, resolve } from "path";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const dbPath = join(__dirname, "..", "dev.db");
+const configuredDatabaseUrl = process.env.DATABASE_URL || `file:${join(__dirname, "..", "dev.db")}`;
+if (!configuredDatabaseUrl.startsWith("file:")) {
+  throw new Error("DATABASE_URL must be a SQLite file: URL");
+}
+const configuredPath = configuredDatabaseUrl.slice("file:".length).split("?")[0];
+const dbPath = isAbsolute(configuredPath) ? configuredPath : resolve(process.cwd(), configuredPath);
 
 const db = new Database(dbPath);
 

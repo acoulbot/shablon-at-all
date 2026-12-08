@@ -83,7 +83,10 @@ interface OrderItem {
   id: string;
   quantity: number;
   price: number;
-  product: { name: string };
+  productName?: string;
+  productSku?: string;
+  isPack?: boolean;
+  product: { name: string } | null;
 }
 
 interface Order {
@@ -108,14 +111,173 @@ const statusLabels: Record<string, string> = {
   cancelled: "Отменён",
 };
 
-type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "orders" | "callbacks" | "clients" | "settings" | "site-editor";
+type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "leads" | "settings" | "site-editor";
 
-interface CallbackItem {
+interface LeadDelivery {
   id: string;
+  channel: string;
+  status: string;
+  attempts: number;
+  lastError: string;
+  nextAttemptAt: string;
+  deliveredAt: string | null;
+}
+
+interface LeadRow {
+  id: string;
+  kind: "order" | "quick_order" | "callback";
+  title: string;
   name: string;
   phone: string;
+  email: string;
   status: string;
+  total: number | null;
+  comment: string;
+  address: string;
+  items: { name: string; sku?: string; quantity: number; price: number | null }[];
   createdAt: string;
+  deliveries: { email: LeadDelivery | null; rucrm: LeadDelivery | null };
+}
+
+function LeadsPanel({ token }: { token: string }) {
+  const [items, setItems] = useState<LeadRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [integrationConfigured, setIntegrationConfigured] = useState(false);
+  const [notificationConfigured, setNotificationConfigured] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/admin/leads", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось загрузить заявки");
+      setItems(data.items || []);
+      setIntegrationConfigured(Boolean(data.integrationConfigured));
+      setNotificationConfigured(Boolean(data.notificationConfigured));
+      setMessage("");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Ошибка загрузки заявок");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const updateStatus = async (lead: LeadRow, status: string) => {
+    const response = await fetch("/api/admin/leads", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: lead.id, kind: lead.kind, status }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      setMessage(data.error || "Не удалось изменить статус");
+      return;
+    }
+    await load();
+  };
+
+  const retryDelivery = async (delivery: LeadDelivery) => {
+    const response = await fetch("/api/admin/leads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ outboxId: delivery.id }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) setMessage(data.error || "Не удалось повторить доставку");
+    else if (!data.success) setMessage(data.error || "Повторная доставка не удалась; событие осталось в очереди");
+    await load();
+  };
+
+  const deliveryLabel = (delivery: LeadDelivery | null) => {
+    if (!delivery) return "Нет записи";
+    if (delivery.status === "delivered") return "Доставлено";
+    if (delivery.status === "processing") return "Отправляется";
+    if (delivery.status === "failed") return "Ошибка";
+    return "В очереди";
+  };
+  const deliveryClass = (delivery: LeadDelivery | null) => {
+    if (!delivery) return "bg-gray-100 text-gray-600";
+    if (delivery.status === "delivered") return "bg-emerald-100 text-emerald-700";
+    if (delivery.status === "failed") return "bg-red-100 text-red-700";
+    return "bg-amber-100 text-amber-700";
+  };
+  const statusOptions: Record<LeadRow["kind"], Record<string, string>> = {
+    order: { new: "Новый", confirmed: "Подтверждён", processing: "В обработке", shipped: "Отправлен", delivered: "Доставлен", cancelled: "Отменён" },
+    quick_order: { new: "Новая", processing: "В работе", done: "Выполнена", cancelled: "Отменена" },
+    callback: { new: "Новая", processing: "В работе", done: "Выполнена", cancelled: "Отменена" },
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-text-dark">Единый центр заявок</h2>
+          <p className="text-sm text-text-gray mt-1">Заказы, быстрые заявки и обратные звонки с контролем доставки в почту и RuCRM.</p>
+        </div>
+        <button onClick={() => void load()} className="px-4 py-2 rounded-lg border border-border bg-bg-white text-sm hover:border-primary">Обновить</button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className={`rounded-xl border p-4 ${notificationConfigured ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <p className="font-semibold text-sm">Email администрации</p>
+          <p className="text-xs mt-1">{notificationConfigured ? "Настройки SMTP и получателя заданы" : "Не заданы ADMIN_EMAIL, SMTP_SERVICE_URL и/или SMTP_API_KEY"}</p>
+        </div>
+        <div className={`rounded-xl border p-4 ${integrationConfigured ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <p className="font-semibold text-sm">Интеграция RuCRM</p>
+          <p className="text-xs mt-1">{integrationConfigured ? "Адрес CRM и ключ интеграции заданы" : "Не заданы RUCRM_API_URL и/или CLOUDSTUFF_INTEGRATION_SECRET"}</p>
+        </div>
+      </div>
+
+      {message && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{message}</div>}
+      {loading ? <p className="text-sm text-text-gray py-8 text-center">Загрузка заявок…</p> : items.length === 0 ? (
+        <div className="rounded-xl border border-border bg-bg-white p-8 text-center text-sm text-text-gray">Заявок пока нет</div>
+      ) : (
+        <div className="space-y-3">
+          {items.map((lead) => (
+            <article key={`${lead.kind}:${lead.id}`} className="rounded-xl border border-border bg-bg-white p-4 md:p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs rounded-full bg-primary/10 text-primary px-2.5 py-1 font-semibold">{lead.title}</span>
+                    <span className="text-xs text-text-gray">{new Date(lead.createdAt).toLocaleString("ru-RU")}</span>
+                  </div>
+                  <h3 className="font-semibold text-text-dark mt-2">{lead.name}</h3>
+                  <a href={`tel:${lead.phone}`} className="text-sm text-primary hover:underline">{lead.phone}</a>
+                  {lead.email && <p className="text-xs text-text-gray">{lead.email}</p>}
+                </div>
+                <div className="flex items-center gap-2">
+                  {lead.total !== null && <span className="font-bold text-text-dark">{lead.total.toLocaleString("ru-RU")} ₽</span>}
+                  <select value={lead.status} onChange={(event) => void updateStatus(lead, event.target.value)} className="border border-border rounded-lg px-3 py-2 text-sm">
+                    {Object.entries(statusOptions[lead.kind]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+              </div>
+              {lead.items.length > 0 && <div className="text-sm text-text-gray space-y-1">{lead.items.map((item, index) => <p key={`${item.name}:${index}`}>{item.name} × {item.quantity}{item.sku ? ` · ${item.sku}` : ""}</p>)}</div>}
+              {lead.address && <p className="text-xs text-text-gray">Адрес: {lead.address}</p>}
+              {lead.comment && <p className="text-sm text-text-gray">Комментарий: {lead.comment}</p>}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 border-t border-border pt-3">
+                {([ ["email", "Почта администрации", lead.deliveries.email], ["rucrm", "RuCRM", lead.deliveries.rucrm] ] as const).map(([key, label, delivery]) => (
+                  <div key={key} className="rounded-lg bg-bg-light p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-text-dark">{label}</span>
+                      <span className={`text-xs rounded-full px-2 py-1 ${deliveryClass(delivery)}`}>{deliveryLabel(delivery)}</span>
+                    </div>
+                    {delivery && <div className="flex items-center justify-between gap-2 mt-2">
+                      <span className="text-xs text-text-gray">Попыток: {delivery.attempts}{delivery.lastError ? ` · ${delivery.lastError}` : ""}</span>
+                      {delivery.status !== "delivered" && delivery.status !== "processing" && <button onClick={() => void retryDelivery(delivery)} className="text-xs font-semibold text-primary hover:underline">Повторить</button>}
+                    </div>}
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface AnalyticsData {
@@ -128,9 +290,9 @@ interface AnalyticsData {
 
 interface MsgItem { id: string; senderId: string; senderRole: string; text: string; createdAt: string; }
 
-function OrdersPanel({ orders, statusLabels, updateOrderStatus, deleteOrder, token }: {
+function OrdersPanel({ orders, statusLabels, updateOrderStatus, token }: {
   orders: Order[]; statusLabels: Record<string, string>;
-  updateOrderStatus: (id: string, status: string) => void; deleteOrder: (id: string) => void; token: string;
+  updateOrderStatus: (id: string, status: string) => void; token: string;
 }) {
   const [openChat, setOpenChat] = useState<string | null>(null);
   const [messages, setMessages] = useState<MsgItem[]>([]);
@@ -183,18 +345,13 @@ function OrdersPanel({ orders, statusLabels, updateOrderStatus, deleteOrder, tok
                     className="border border-border rounded-lg px-3 py-1 text-sm focus:outline-none focus:border-primary">
                     {Object.entries(statusLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
-                  {(order.status === "cancelled" || order.status === "delivered") && (
-                    <button onClick={() => deleteOrder(order.id)} className="text-sm px-3 py-1 rounded-lg border border-danger text-danger hover:bg-danger hover:text-white transition-colors">
-                      🗑 Удалить
-                    </button>
-                  )}
                 </div>
               </div>
               <div className="text-sm space-y-1">
                 {order.items.map((item) => (
                   <div key={item.id} className="flex justify-between text-text-gray">
-                    <span>{item.product.name} x {item.quantity}</span>
-                    <span>{(item.price * item.quantity).toLocaleString("ru-RU")} ₽</span>
+                    <span>{item.productName || item.product?.name || "Товар из архива"}{item.productSku ? ` · ${item.productSku}` : ""} × {item.quantity}</span>
+                    <span>{(item.price * item.quantity * (item.isPack ? 0.9 : 1)).toLocaleString("ru-RU")} ₽</span>
                   </div>
                 ))}
               </div>
@@ -234,12 +391,36 @@ function OrdersPanel({ orders, statusLabels, updateOrderStatus, deleteOrder, tok
   );
 }
 
+function OperationsPanel({ orders, token, updateOrderStatus }: {
+  orders: Order[];
+  token: string;
+  updateOrderStatus: (id: string, status: string) => void;
+}) {
+  const [view, setView] = useState<"leads" | "orders">("leads");
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">Заявки и заказы</h2>
+          <p className="mt-1 text-sm text-slate-500">Единое рабочее пространство для входящих обращений и подробной истории заказов.</p>
+        </div>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm self-start">
+          <button type="button" onClick={() => setView("leads")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${view === "leads" ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-800"}`}>Все заявки</button>
+          <button type="button" onClick={() => setView("orders")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${view === "orders" ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-800"}`}>Заказы и сообщения <span className="ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{orders.length}</span></button>
+        </div>
+      </div>
+      {view === "leads" ? <LeadsPanel token={token} /> : <OrdersPanel orders={orders} statusLabels={statusLabels} updateOrderStatus={updateOrderStatus} token={token} />}
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
-  const [activeTab, setActiveTab] = useState<TabType>("categories");
+  const [activeTab, setActiveTab] = useState<TabType>("analytics");
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -833,19 +1014,13 @@ export default function AdminPage() {
     fetchData();
   };
 
-  const deleteOrder = async (id: string) => {
-    if (!confirm("Удалить заказ? Это действие необратимо.")) return;
-    await fetch("/api/admin/orders", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
-    fetchData();
-  };
-
   if (!token) {
     return (
-      <div className="min-h-screen bg-bg-light flex items-center justify-center px-4">
-        <div className="bg-bg-white rounded-xl shadow-lg p-8 w-full max-w-md">
+      <div className="cs-admin-login min-h-screen flex items-center justify-center px-4">
+        <div className="cs-admin-login-card bg-bg-white rounded-xl shadow-lg p-8 w-full max-w-md">
           <div className="text-center mb-6">
-            <div className="w-14 h-14 bg-primary rounded-xl flex items-center justify-center mx-auto mb-3">
-              <span className="text-white font-bold text-2xl">Т</span>
+            <div className="w-14 h-14 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg shadow-sky-900/10">
+              <span className="text-white font-extrabold text-lg tracking-tight">CS</span>
             </div>
             <h1 className="text-xl font-bold text-text-dark">Админ-панель CloudStuff</h1>
             <p className="text-sm text-text-gray mt-1">Введите данные для входа</p>
@@ -867,39 +1042,105 @@ export default function AdminPage() {
   }
 
   const topCategories = categories.filter((c) => !c.parentId);
-  const tabLabels: Record<TabType, string> = {
-    analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", news: "Новости", orders: `Заказы (${orders.length})`, callbacks: `Заявки на звонок`, clients: "Клиенты", "site-editor": "Редактирование сайта", settings: "Настройки",
-  };
+  const navGroups: { title: string; items: { id: TabType; label: string; hint: string; icon: string }[] }[] = [
+    { title: "РАБОЧИЙ СТОЛ", items: [{ id: "analytics", label: "Обзор", hint: "Состояние магазина", icon: "⌂" }] },
+    { title: "ОПЕРАЦИИ", items: [{ id: "leads", label: "Заявки и заказы", hint: "Обращения и история", icon: "↗" }] },
+    { title: "КАТАЛОГ", items: [
+      { id: "products", label: "Товары", hint: "Карточки и остатки", icon: "▦" },
+      { id: "categories", label: "Категории", hint: "Структура каталога", icon: "▤" },
+      { id: "popular", label: "Подборки", hint: "Популярные позиции", icon: "✧" },
+    ] },
+    { title: "ВИТРИНА", items: [
+      { id: "slider", label: "Главная страница", hint: "Баннеры и блоки", icon: "▣" },
+      { id: "news", label: "Публикации", hint: "Новости и материалы", icon: "◷" },
+      { id: "site-editor", label: "Страницы", hint: "Тексты и информация", icon: "¶" },
+    ] },
+    { title: "СИСТЕМА", items: [{ id: "settings", label: "Настройки", hint: "Доступ и параметры", icon: "⚙" }] },
+  ];
+  const activeNavItem = navGroups.flatMap((group) => group.items).find((item) => item.id === activeTab);
+  const crmUrl = process.env.NEXT_PUBLIC_RUCRM_URL;
 
   return (
-    <div className="min-h-screen bg-bg-light">
-      <header className="bg-bg-white shadow-sm border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold">Т</span>
-            </div>
-            <h1 className="text-lg font-bold text-text-dark">CloudStuff — Админ</h1>
+    <div className="cs-admin-shell min-h-screen bg-[#F4F7F9] text-slate-800">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-[68px] max-w-[1680px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#6F97AA] text-sm font-extrabold tracking-tight text-white shadow-sm">CS</div>
+            <div className="min-w-0"><p className="truncate text-[15px] font-extrabold tracking-tight text-slate-800">CloudStuff</p><p className="text-[10px] font-medium uppercase tracking-[.14em] text-slate-400">Панель управления</p></div>
           </div>
-          <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm text-primary hover:underline">На сайт</Link>
-            <button onClick={logout} className="text-sm text-danger hover:underline">Выйти</button>
+          <div className="flex items-center gap-2 sm:gap-3">
+            {crmUrl && <a href={crmUrl} target="_blank" rel="noopener noreferrer" className="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#9bb8c7] hover:text-[#527e92] sm:inline-flex">Открыть RuCRM ↗</a>}
+            <Link href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#9bb8c7] hover:text-[#527e92]">Открыть сайт ↗</Link>
+            <button onClick={logout} className="rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50">Выйти</button>
           </div>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 py-6">
-        <div className="flex gap-2 mb-6 flex-wrap">
-          {(Object.keys(tabLabels) as TabType[]).map((tab) => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-lg font-medium text-sm transition-colors ${activeTab === tab ? "bg-primary text-white" : "bg-bg-white text-text-gray hover:text-text-dark border border-border"}`}>
-              {tabLabels[tab]}
-            </button>
-          ))}
-        </div>
+      <div className="mx-auto max-w-[1680px] px-4 py-5 sm:px-6 lg:py-7">
+        <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)] xl:gap-7">
+          <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_8px_28px_rgba(38,59,71,.035)] lg:sticky lg:top-[88px]">
+            <div className="mb-3 hidden px-3 pt-2 lg:block"><p className="text-[10px] font-bold uppercase tracking-[.16em] text-slate-400">Навигация</p></div>
+            <nav className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-4" aria-label="Разделы панели управления">
+              {navGroups.map((group) => (
+                <div key={group.title} className="min-w-0">
+                  <p className="mb-1.5 px-3 pt-1 text-[9px] font-extrabold tracking-[.15em] text-slate-400">{group.title}</p>
+                  <div className="space-y-1">
+                    {group.items.map((item) => (
+                      <button key={item.id} type="button" onClick={() => setActiveTab(item.id)} aria-current={activeTab === item.id ? "page" : undefined}
+                        className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${activeTab === item.id ? "bg-[#edf4f7] text-[#426f84] ring-1 ring-inset ring-[#dce9ef]" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
+                        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base ${activeTab === item.id ? "bg-white text-[#638da1] shadow-sm" : "bg-slate-100 text-slate-500 group-hover:bg-white"}`} aria-hidden="true">{item.icon}</span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-bold">{item.label}</span><span className={`mt-0.5 hidden truncate text-[9px] sm:block ${activeTab === item.id ? "text-[#7896a5]" : "text-slate-400"}`}>{item.hint}</span></span>
+                        {activeTab === item.id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#6f97aa]" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </nav>
+            <div className="mt-4 hidden rounded-xl bg-[#f5f8fa] p-3 lg:block">
+              <p className="text-[10px] font-bold text-slate-600">Клиентская работа — в RuCRM</p>
+              <p className="mt-1 text-[9px] leading-relaxed text-slate-400">Контакты, сделки и задачи ведутся в отдельной CRM, чтобы не дублировать данные магазина.</p>
+              {crmUrl ? <a href={crmUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#628ba0]">Перейти в RuCRM ↗</a> : <span className="mt-2 block text-[9px] text-amber-700">Адрес CRM будет добавлен в настройках окружения.</span>}
+            </div>
+          </aside>
 
-        {/* Analytics */}
-        {activeTab === "analytics" && <AnalyticsPanel token={token} />}
+          <main className="min-w-0 space-y-5">
+            <div className="flex flex-col gap-2 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between">
+              <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#7898a8]">CLOUDSTUFF / ADMIN</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-800">{activeNavItem?.label || "Панель управления"}</h1><p className="mt-1 text-xs text-slate-500">{activeNavItem?.hint || "Управление магазином"}</p></div>
+              <span className="text-[10px] text-slate-400">Рабочая зона магазина</span>
+            </div>
+            <div className="min-w-0 space-y-5">
+              {/* Overview */}
+              {activeTab === "analytics" && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    {[
+                      { label: "Товаров в каталоге", value: products.length.toLocaleString("ru-RU"), note: "Все записи каталога", mark: "▦" },
+                      { label: "Категорий", value: categories.length.toLocaleString("ru-RU"), note: "Разделы и подкатегории", mark: "▤" },
+                      { label: "Заказов", value: orders.length.toLocaleString("ru-RU"), note: "История магазина", mark: "↗" },
+                      { label: "Активных баннеров", value: slides.filter((slide) => slide.active).length.toLocaleString("ru-RU"), note: "На главной странице", mark: "▣" },
+                    ].map((metric) => (
+                      <div key={metric.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_5px_18px_rgba(38,59,71,.035)] sm:p-5">
+                        <div className="flex items-center justify-between gap-2"><span className="text-[11px] font-semibold text-slate-500">{metric.label}</span><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#edf4f7] text-sm text-[#638da1]">{metric.mark}</span></div>
+                        <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-800">{metric.value}</p>
+                        <p className="mt-1 text-[9px] text-slate-400">{metric.note}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_5px_18px_rgba(38,59,71,.035)] sm:p-5">
+                    <div className="mb-3 flex items-center justify-between"><div><h2 className="text-sm font-bold text-slate-700">Быстрые действия</h2><p className="mt-1 text-[10px] text-slate-400">Переход к часто используемым разделам</p></div></div>
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => setActiveTab("products")} className="rounded-lg bg-[#edf4f7] px-3 py-2 text-[10px] font-bold text-[#557f93] hover:bg-[#e2edf2]">+ Добавить / изменить товар</button>
+                      <button onClick={() => setActiveTab("categories")} className="rounded-lg bg-slate-100 px-3 py-2 text-[10px] font-bold text-slate-600 hover:bg-slate-200">Структура категорий</button>
+                      <button onClick={() => setActiveTab("leads")} className="rounded-lg bg-slate-100 px-3 py-2 text-[10px] font-bold text-slate-600 hover:bg-slate-200">Проверить заявки</button>
+                    </div>
+                  </div>
+                  <AnalyticsPanel token={token} />
+                </>
+              )}
+
+              {/* Unified operations workspace */}
+              {activeTab === "leads" && <OperationsPanel orders={orders} token={token} updateOrderStatus={updateOrderStatus} />}
 
         {/* Categories */}
         {activeTab === "categories" && (
@@ -1528,9 +1769,6 @@ export default function AdminPage() {
         )}
 
         {/* Orders */}
-        {activeTab === "orders" && (
-          <OrdersPanel orders={orders} statusLabels={statusLabels} updateOrderStatus={updateOrderStatus} deleteOrder={deleteOrder} token={token} />
-        )}
         {/* Popular Products */}
         {activeTab === "popular" && (
           <div className="bg-bg-white rounded-xl border border-border p-5">
@@ -1637,12 +1875,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Callbacks */}
-        {activeTab === "callbacks" && <CallbacksPanel token={token} />}
-
-        {/* Clients */}
-        {activeTab === "clients" && <ClientsPanel token={token} />}
-
         {/* Settings */}
         {activeTab === "settings" && (
           <div className="max-w-lg">
@@ -1677,6 +1909,9 @@ export default function AdminPage() {
             </div>
           </div>
         )}
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   );
@@ -1835,313 +2070,6 @@ function AnalyticsPanel({ token }: { token: string }) {
         </>
       ) : (
         <p className="text-text-gray">Не удалось загрузить данные</p>
-      )}
-    </div>
-  );
-}
-
-function CallbacksPanel({ token }: { token: string }) {
-  const [callbacks, setCallbacks] = useState<CallbackItem[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const loadCallbacks = async () => {
-    const res = await fetch("/api/admin/callbacks", { headers: { Authorization: `Bearer ${token}` } });
-    if (res.ok) setCallbacks(await res.json());
-    setLoading(false);
-  };
-
-  useEffect(() => { loadCallbacks(); }, []);
-
-  const updateStatus = async (id: string, status: string) => {
-    await fetch("/api/admin/callbacks", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ id, status }),
-    });
-    loadCallbacks();
-  };
-
-  const deleteCallback = async (id: string) => {
-    if (!confirm("Удалить заявку?")) return;
-    await fetch("/api/admin/callbacks", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ id }),
-    });
-    loadCallbacks();
-  };
-
-  const statusLabels: Record<string, string> = { new: "Новая", processing: "В работе", done: "Выполнена" };
-  const statusColors: Record<string, string> = { new: "bg-accent text-white", processing: "bg-primary text-white", done: "bg-success text-white" };
-
-  if (loading) return <p className="text-text-gray">Загрузка...</p>;
-
-  return (
-    <div className="bg-bg-white rounded-xl border border-border p-5">
-      <h2 className="font-bold text-text-dark mb-4">Заявки на звонок ({callbacks.length})</h2>
-      {callbacks.length === 0 ? <p className="text-text-gray text-sm">Заявок пока нет</p> : (
-        <div className="space-y-3">
-          {callbacks.map((cb) => (
-            <div key={cb.id} className="p-4 bg-bg-light rounded-lg flex items-center justify-between flex-wrap gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${statusColors[cb.status] || "bg-gray-200"}`}>
-                    {statusLabels[cb.status] || cb.status}
-                  </span>
-                  <span className="text-xs text-text-gray">{new Date(cb.createdAt).toLocaleString("ru-RU")}</span>
-                </div>
-                <p className="font-medium text-text-dark">{cb.name}</p>
-                <a href={`tel:${cb.phone}`} className="text-sm text-primary hover:underline">{cb.phone}</a>
-              </div>
-              <div className="flex items-center gap-2">
-                <select value={cb.status} onChange={(e) => updateStatus(cb.id, e.target.value)}
-                  className="border border-border rounded-lg px-3 py-1 text-sm focus:outline-none focus:border-primary">
-                  {Object.entries(statusLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-                <button onClick={() => deleteCallback(cb.id)}
-                  className="text-sm px-3 py-1 rounded-lg border border-danger text-danger hover:bg-danger hover:text-white transition-colors">
-                  Удалить
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface ClientItem {
-  id: string;
-  email: string;
-  name: string;
-  lastName: string;
-  phone: string;
-  city: string;
-  createdAt: string;
-  ordersCount: number;
-  reviewsCount: number;
-}
-
-interface ClientDetails {
-  id: string;
-  email: string;
-  name: string;
-  lastName: string;
-  phone: string;
-  zipCode: string;
-  region: string;
-  city: string;
-  street: string;
-  building: string;
-  apartment: string;
-  createdAt: string;
-  orders: { id: string; status: string; total: number; createdAt: string }[];
-  reviews: { id: string; rating: number; text: string; createdAt: string; product: { name: string } }[];
-}
-
-function ClientsPanel({ token }: { token: string }) {
-  const [clients, setClients] = useState<ClientItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [selectedClient, setSelectedClient] = useState<ClientDetails | null>(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-
-  const loadClients = async () => {
-    const res = await fetch("/api/admin/clients", { headers: { Authorization: `Bearer ${token}` } });
-    if (res.ok) setClients(await res.json());
-    setLoading(false);
-  };
-
-  useEffect(() => { loadClients(); }, []);
-
-  const deleteClient = async (id: string, email: string) => {
-    if (!confirm(`Удалить аккаунт клиента ${email}? Это действие необратимо — будут удалены все данные, заказы и отзывы.`)) return;
-    await fetch("/api/admin/clients", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ id }),
-    });
-    setSelectedClient(null);
-    loadClients();
-  };
-
-  const viewDetails = async (id: string) => {
-    setDetailsLoading(true);
-    const res = await fetch("/api/admin/clients", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ id, action: "get-details" }),
-    });
-    if (res.ok) setSelectedClient(await res.json());
-    setDetailsLoading(false);
-  };
-
-  const filtered = clients.filter((c) => {
-    const q = search.toLowerCase();
-    return !q || c.email.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.lastName.toLowerCase().includes(q) || c.phone.includes(q);
-  });
-
-  const totalOrders = clients.reduce((s, c) => s + c.ordersCount, 0);
-  const totalReviews = clients.reduce((s, c) => s + c.reviewsCount, 0);
-
-  if (loading) return <p className="text-text-gray">Загрузка...</p>;
-
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-bg-white rounded-xl border border-border p-4 text-center">
-          <p className="text-2xl font-bold text-primary">{clients.length}</p>
-          <p className="text-xs text-text-gray">Всего клиентов</p>
-        </div>
-        <div className="bg-bg-white rounded-xl border border-border p-4 text-center">
-          <p className="text-2xl font-bold text-accent">{totalOrders}</p>
-          <p className="text-xs text-text-gray">Всего заказов</p>
-        </div>
-        <div className="bg-bg-white rounded-xl border border-border p-4 text-center">
-          <p className="text-2xl font-bold text-success">{totalReviews}</p>
-          <p className="text-xs text-text-gray">Всего отзывов</p>
-        </div>
-        <div className="bg-bg-white rounded-xl border border-border p-4 text-center">
-          <p className="text-2xl font-bold text-text-dark">{clients.filter((c) => {
-            const d = new Date(c.createdAt);
-            const now = new Date();
-            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-          }).length}</p>
-          <p className="text-xs text-text-gray">Новых за месяц</p>
-        </div>
-      </div>
-
-      <div className="bg-bg-white rounded-xl border border-border p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="font-bold text-text-dark">Клиенты ({filtered.length})</h2>
-          <input type="text" placeholder="Поиск по email, имени, телефону..." value={search} onChange={(e) => setSearch(e.target.value)}
-            className="border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary w-full sm:w-64" />
-        </div>
-
-        {filtered.length === 0 ? <p className="text-text-gray text-sm">Клиентов не найдено</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-text-gray">
-                  <th className="pb-2 pr-3">Клиент</th>
-                  <th className="pb-2 pr-3">Email</th>
-                  <th className="pb-2 pr-3">Телефон</th>
-                  <th className="pb-2 pr-3">Город</th>
-                  <th className="pb-2 pr-3 text-center">Заказы</th>
-                  <th className="pb-2 pr-3 text-center">Отзывы</th>
-                  <th className="pb-2 pr-3">Регистрация</th>
-                  <th className="pb-2">Действия</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((c) => (
-                  <tr key={c.id} className="border-b border-border/50 hover:bg-bg-light/50">
-                    <td className="py-2.5 pr-3 font-medium text-text-dark">
-                      {c.name || c.lastName ? `${c.lastName} ${c.name}`.trim() : "—"}
-                    </td>
-                    <td className="py-2.5 pr-3 text-primary">{c.email}</td>
-                    <td className="py-2.5 pr-3">{c.phone || "—"}</td>
-                    <td className="py-2.5 pr-3">{c.city || "—"}</td>
-                    <td className="py-2.5 pr-3 text-center">{c.ordersCount}</td>
-                    <td className="py-2.5 pr-3 text-center">{c.reviewsCount}</td>
-                    <td className="py-2.5 pr-3 text-text-gray">{new Date(c.createdAt).toLocaleDateString("ru-RU")}</td>
-                    <td className="py-2.5">
-                      <div className="flex items-center gap-1">
-                        <button onClick={() => viewDetails(c.id)}
-                          className="text-xs px-2 py-1 rounded border border-primary text-primary hover:bg-primary hover:text-white transition-colors">
-                          Подробнее
-                        </button>
-                        <button onClick={() => deleteClient(c.id, c.email)}
-                          className="text-xs px-2 py-1 rounded border border-danger text-danger hover:bg-danger hover:text-white transition-colors">
-                          Удалить
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {(selectedClient || detailsLoading) && (
-        <div className="bg-bg-white rounded-xl border border-border p-5">
-          {detailsLoading ? <p className="text-text-gray">Загрузка...</p> : selectedClient && (
-            <>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-bold text-text-dark">
-                  {selectedClient.lastName} {selectedClient.name} — {selectedClient.email}
-                </h2>
-                <button onClick={() => setSelectedClient(null)} className="text-text-gray hover:text-text-dark text-lg">✕</button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-dark mb-2">Контакты</h3>
-                  <p className="text-sm text-text-gray">Email: <span className="text-text-dark">{selectedClient.email}</span></p>
-                  <p className="text-sm text-text-gray">Телефон: <span className="text-text-dark">{selectedClient.phone || "не указан"}</span></p>
-                  <p className="text-sm text-text-gray">Регистрация: <span className="text-text-dark">{new Date(selectedClient.createdAt).toLocaleString("ru-RU")}</span></p>
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-text-dark mb-2">Адрес доставки</h3>
-                  {selectedClient.city || selectedClient.street ? (
-                    <>
-                      {selectedClient.zipCode && <p className="text-sm text-text-gray">Индекс: <span className="text-text-dark">{selectedClient.zipCode}</span></p>}
-                      {selectedClient.region && <p className="text-sm text-text-gray">Регион: <span className="text-text-dark">{selectedClient.region}</span></p>}
-                      {selectedClient.city && <p className="text-sm text-text-gray">Город: <span className="text-text-dark">{selectedClient.city}</span></p>}
-                      {selectedClient.street && <p className="text-sm text-text-gray">Улица: <span className="text-text-dark">{selectedClient.street}</span></p>}
-                      {selectedClient.building && <p className="text-sm text-text-gray">Дом: <span className="text-text-dark">{selectedClient.building}</span></p>}
-                      {selectedClient.apartment && <p className="text-sm text-text-gray">Квартира: <span className="text-text-dark">{selectedClient.apartment}</span></p>}
-                    </>
-                  ) : <p className="text-sm text-text-gray">Не указан</p>}
-                </div>
-              </div>
-
-              {selectedClient.orders.length > 0 && (
-                <div className="mb-4">
-                  <h3 className="text-sm font-semibold text-text-dark mb-2">Последние заказы ({selectedClient.orders.length})</h3>
-                  <div className="space-y-1">
-                    {selectedClient.orders.map((o) => (
-                      <div key={o.id} className="flex items-center justify-between text-sm p-2 bg-bg-light rounded">
-                        <span className="text-text-gray">{new Date(o.createdAt).toLocaleDateString("ru-RU")}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${o.status === "delivered" ? "bg-success text-white" : o.status === "cancelled" ? "bg-danger text-white" : "bg-primary text-white"}`}>
-                          {statusLabels[o.status] || o.status}
-                        </span>
-                        <span className="font-medium text-text-dark">{o.total.toLocaleString("ru-RU")} ₽</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedClient.reviews.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-text-dark mb-2">Последние отзывы ({selectedClient.reviews.length})</h3>
-                  <div className="space-y-1">
-                    {selectedClient.reviews.map((r) => (
-                      <div key={r.id} className="text-sm p-2 bg-bg-light rounded">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-accent">{"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)}</span>
-                          <span className="text-text-gray text-xs">{r.product.name}</span>
-                        </div>
-                        {r.text && <p className="text-text-dark text-xs">{r.text}</p>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-4 pt-3 border-t border-border">
-                <button onClick={() => deleteClient(selectedClient.id, selectedClient.email)}
-                  className="text-sm px-4 py-2 rounded-lg border border-danger text-danger hover:bg-danger hover:text-white transition-colors">
-                  Удалить аккаунт
-                </button>
-              </div>
-            </>
-          )}
-        </div>
       )}
     </div>
   );

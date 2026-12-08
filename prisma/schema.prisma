@@ -136,6 +136,9 @@ model OrderItem {
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   quantity  Int
   price     Float
+  productName String @default("")
+  productSku  String @default("")
+  isPack      Boolean @default(false)
 }
 
 model News {
@@ -244,6 +247,7 @@ model QuickOrder {
   id        String   @id @default(uuid())
   name      String
   phone     String
+  email     String   @default("")
   productId String
   productName String @default("")
   quantity  Int      @default(1)
@@ -265,4 +269,26 @@ model EmailVerification {
   code      String
   expiresAt DateTime
   createdAt DateTime @default(now())
+}
+
+
+model DeliveryOutbox {
+  id            String    @id @default(uuid())
+  eventId       String
+  eventType     String
+  channel       String
+  entityType    String
+  entityId      String
+  payload       String
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lastError     String    @default("")
+  deliveredAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([entityType, entityId])
+  @@index([eventId])
 }

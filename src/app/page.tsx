@@ -4,51 +4,49 @@ import ProductCard from "@/components/ProductCard";
 import ScrollReveal from "@/components/ScrollReveal";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import {
-  EditableHero,
-  SortableCategories,
-  EditableAdvantages,
-  EditableCTA,
-  EditableAgeNotice,
-} from "@/components/EditableSection";
+import { SortableCategories } from "@/components/EditableSection";
+import { EditableText } from "@/components/InlineEdit";
 
 export const revalidate = 60;
 
 export default async function HomePage() {
-  const now = new Date();
-  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-
-  const [categories, featuredProducts, newProducts, saleProducts, reviews, totalProducts] = await Promise.all([
+  const [categoriesRaw, featuredProducts, totalProducts, latestNews] = await Promise.all([
     prisma.category.findMany({
       where: { parentId: null },
       orderBy: { order: "asc" },
-      include: { _count: { select: { products: true } } },
+      include: {
+        _count: { select: { products: true } },
+        children: { select: { _count: { select: { products: true } } } },
+      },
     }),
     prisma.product.findMany({
       take: 8,
-      orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
-      include: { category: true, reviews: { select: { rating: true } } },
-    }),
-    prisma.product.findMany({
-      take: 4,
-      where: { createdAt: { gte: sevenDaysAgo } },
-      orderBy: { createdAt: "desc" },
-      include: { category: true, reviews: { select: { rating: true } } },
-    }),
-    prisma.product.findMany({
-      take: 4,
-      where: { oldPrice: { not: null } },
-      orderBy: { updatedAt: "desc" },
-      include: { category: true, reviews: { select: { rating: true } } },
-    }),
-    prisma.review.findMany({
-      take: 6,
-      where: { published: true, rating: { gte: 4 } },
-      orderBy: { createdAt: "desc" },
-      include: { user: { select: { name: true, lastName: true } }, product: { select: { name: true, slug: true } } },
+      orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }],
+      include: { category: true },
     }),
     prisma.product.count(),
+    prisma.news.findMany({
+      where: { published: true, type: "article" },
+      take: 3,
+      orderBy: { createdAt: "desc" },
+      select: { id: true, title: true, slug: true, excerpt: true, image: true, createdAt: true },
+    }),
   ]);
+
+  const categories = categoriesRaw
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      icon: category.icon,
+      _count: {
+        products: category._count.products + category.children.reduce((sum, child) => sum + child._count.products, 0),
+      },
+    }))
+    .filter((category) => category._count.products > 0)
+    .slice(0, 8);
+
+  const featured = featuredProducts.filter((product) => product.category);
 
   const websiteLd = {
     "@context": "https://schema.org",
@@ -66,121 +64,69 @@ export default async function HomePage() {
     <>
       <Header />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteLd) }} />
-      <main className="flex-1">
-        {/* Brand headline + CTA */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-8 sm:py-12">
-            <EditableHero />
-          </section>
-        </ScrollReveal>
-
-        {/* Stats bar */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 pb-6 sm:pb-10">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-              {[
-                { value: `${totalProducts}+`, label: "Товаров в каталоге", icon: "📦" },
-                { value: `${categories.length}`, label: "Категорий", icon: "🏷️" },
-                { value: "24/7", label: "Поддержка клиентов", icon: "💬" },
-                { value: "РФ", label: "Доставка по России", icon: "🚚" },
-              ].map((stat) => (
-                <div key={stat.label} className="bg-bg-white rounded-xl border border-border p-4 sm:p-5 text-center hover:shadow-lg transition-all hover-lift group">
-                  <span className="text-2xl sm:text-3xl block mb-2 group-hover:scale-110 transition-transform">{stat.icon}</span>
-                  <div className="text-xl sm:text-2xl font-extrabold font-heading text-text-dark mb-1">{stat.value}</div>
-                  <div className="text-xs sm:text-sm text-text-gray">{stat.label}</div>
+      <main className="flex-1 bg-[#F7F9FB]">
+        <section className="cs-hero-wrap">
+          <div className="cs-container">
+            <div className="cs-hero">
+              <div className="cs-hero-copy">
+                <div className="cs-eyebrow"><span className="cs-eyebrow-dot" /> CLOUDSTUFF / КАТАЛОГ</div>
+                <h1><EditableText contentKey="home_hero_title" defaultValue="Всё нужное для ваших устройств" as="span" className="" /> — <span>в одном месте</span></h1>
+                <EditableText contentKey="home_hero_description" defaultValue="Понятный каталог, подробные карточки и удобная навигация. Найдите нужную категорию или воспользуйтесь поиском." as="p" className="max-w-[490px]" />
+                <div className="cs-hero-actions">
+                  <Link href="/catalog" className="cs-button-primary">Перейти в каталог <span aria-hidden="true">↗</span></Link>
+                  <Link href="/about" className="cs-button-secondary">О CloudStuff</Link>
                 </div>
-              ))}
+                <div className="cs-hero-meta">
+                  <span><strong>{totalProducts.toLocaleString("ru-RU")}</strong> позиций в базе каталога</span>
+                  <span className="cs-meta-separator" />
+                  <span><strong>{categories.length}</strong> основных разделов</span>
+                </div>
+              </div>
+              <div className="cs-hero-art" aria-label="Абстрактная векторная иллюстрация CloudStuff" role="img">
+                <div className="cs-art-orbit cs-art-orbit-one" />
+                <div className="cs-art-orbit cs-art-orbit-two" />
+                <div className="cs-art-cloud"><span /><span /><span /></div>
+                <div className="cs-art-tile cs-art-tile-top"><span className="cs-art-tile-icon">⌁</span><span>Cloud</span></div>
+                <div className="cs-art-device">
+                  <div className="cs-art-device-screen"><div className="cs-art-screen-line" /><div className="cs-art-screen-line short" /><div className="cs-art-screen-chip" /></div>
+                  <div className="cs-art-device-button" />
+                </div>
+                <div className="cs-art-tile cs-art-tile-bottom"><span className="cs-art-tile-mark">CS</span><span>CloudStuff</span></div>
+                <div className="cs-art-spark spark-one">✳</div><div className="cs-art-spark spark-two">✦</div>
+              </div>
             </div>
-          </section>
-        </ScrollReveal>
+          </div>
+        </section>
 
-        {/* Categories — dynamic from DB with drag-and-drop reorder */}
+        <section className="cs-container cs-section-tight">
+          <div className="cs-info-strip">
+            <div><span className="cs-info-icon">⌕</span><div><strong>Удобный поиск</strong><small>Находите позиции по названию</small></div></div>
+            <div><span className="cs-info-icon">▦</span><div><strong>Структурированный каталог</strong><small>Разделы и подкатегории</small></div></div>
+            <div><span className="cs-info-icon">↗</span><div><strong>Подробные карточки</strong><small>Информация о товарах</small></div></div>
+          </div>
+        </section>
+
         {categories.length > 0 && (
           <ScrollReveal>
-            <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-              <div className="text-center mb-6 sm:mb-8">
-                <h2 className="font-heading text-xl sm:text-3xl font-bold text-text-dark mb-2">Категории товаров</h2>
-                <p className="text-text-gray text-sm sm:text-base">Выберите интересующий раздел</p>
+            <section className="cs-container cs-section">
+              <div className="cs-section-heading">
+                <div><span className="cs-kicker">НАВИГАЦИЯ</span><h2>Выберите раздел</h2><p>Основные категории каталога CloudStuff</p></div>
+                <Link href="/catalog" className="cs-text-link">Все категории <span aria-hidden="true">→</span></Link>
               </div>
-              <SortableCategories categories={categories.map((c) => ({
-                id: c.id,
-                name: c.name,
-                slug: c.slug,
-                icon: c.icon,
-                _count: c._count,
-              }))} />
+              <SortableCategories categories={categories} />
             </section>
           </ScrollReveal>
         )}
 
-        {/* Sale products */}
-        {saleProducts.length > 0 && (
+        {featured.length > 0 && (
           <ScrollReveal>
-            <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-              <div className="bg-gradient-to-r from-primary/10 via-accent/5 to-primary/10 rounded-2xl p-5 sm:p-8 border border-primary/20">
-                <div className="flex items-center justify-between mb-5 sm:mb-7">
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    <span className="text-xl sm:text-2xl">🔥</span>
-                    <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Акции и скидки</h2>
-                  </div>
-                  <Link href="/catalog?sort=price_asc" className="text-primary hover:underline text-xs sm:text-sm font-medium">
-                    Все акции &rarr;
-                  </Link>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-                  {saleProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      id={product.id}
-                      name={product.name}
-                      slug={product.slug}
-                      description={product.description}
-                      image={product.image}
-                      categorySlug={product.category.slug}
-                    />
-                  ))}
-                </div>
+            <section className="cs-container cs-section">
+              <div className="cs-section-heading">
+                <div><span className="cs-kicker">КАТАЛОГ</span><h2>Подборка товаров</h2><p>Карточки из существующего каталога</p></div>
+                <Link href="/catalog" className="cs-text-link">Открыть каталог <span aria-hidden="true">→</span></Link>
               </div>
-            </section>
-          </ScrollReveal>
-        )}
-
-        {/* Featured products */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-            <div className="flex items-center justify-between mb-5 sm:mb-7">
-              <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Популярные товары</h2>
-              <Link href="/catalog" className="text-primary hover:underline text-xs sm:text-sm font-medium">Все товары &rarr;</Link>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-              {featuredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  id={product.id}
-                  name={product.name}
-                  slug={product.slug}
-                  description={product.description}
-                  image={product.image}
-                  categorySlug={product.category.slug}
-                />
-              ))}
-            </div>
-          </section>
-        </ScrollReveal>
-
-        {/* New arrivals */}
-        {newProducts.length > 0 && (
-          <ScrollReveal>
-            <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-              <div className="flex items-center justify-between mb-5 sm:mb-7">
-                <div className="flex items-center gap-2 sm:gap-3">
-                  <span className="text-xl sm:text-2xl">✨</span>
-                  <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Новинки</h2>
-                </div>
-                <Link href="/catalog?sort=new" className="text-primary hover:underline text-xs sm:text-sm font-medium">Все новинки &rarr;</Link>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-                {newProducts.map((product) => (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+                {featured.map((product) => (
                   <ProductCard
                     key={product.id}
                     id={product.id}
@@ -189,6 +135,8 @@ export default async function HomePage() {
                     description={product.description}
                     image={product.image}
                     categorySlug={product.category.slug}
+                    categoryName={product.category.name}
+                    brand={product.brand}
                   />
                 ))}
               </div>
@@ -196,56 +144,41 @@ export default async function HomePage() {
           </ScrollReveal>
         )}
 
-        {/* Advantages banner */}
         <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-            <EditableAdvantages />
+          <section className="cs-container cs-section">
+            <div className="cs-editorial-panel">
+              <div className="cs-editorial-symbol" aria-hidden="true"><span>CS</span><i /><b /></div>
+              <div className="cs-editorial-copy">
+                <span className="cs-kicker">CLOUDSTUFF</span>
+                <h2>Каталог без лишних шагов</h2>
+                <p>Мы обновляем структуру магазина, чтобы навигация, поиск и информация о позициях были понятными на любом устройстве.</p>
+                <Link href="/catalog" className="cs-button-primary">Изучить каталог <span aria-hidden="true">↗</span></Link>
+              </div>
+            </div>
           </section>
         </ScrollReveal>
 
-        {/* Customer reviews */}
-        {reviews.length > 0 && (
+        {latestNews.length > 0 && (
           <ScrollReveal>
-            <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-              <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark mb-5 sm:mb-7 text-center">Отзывы покупателей</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                {reviews.map((review) => (
-                  <div key={review.id} className="bg-bg-white rounded-xl border border-border p-4 sm:p-5 hover:shadow-lg transition-all hover-lift">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-9 h-9 bg-primary/10 rounded-full flex items-center justify-center text-sm font-bold text-primary">
-                        {(review.user.name || "?")[0].toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-text-dark">{review.user.name || "Покупатель"} {review.user.lastName?.[0] ? `${review.user.lastName[0]}.` : ""}</p>
-                        <div className="flex gap-0.5">
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <svg key={s} className={`w-3.5 h-3.5 ${s <= review.rating ? "text-accent fill-accent" : "text-gray-200 fill-gray-200"}`} viewBox="0 0 20 20">
-                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                            </svg>
-                          ))}
-                        </div>
-                      </div>
+            <section className="cs-container cs-section cs-section-bottom">
+              <div className="cs-section-heading">
+                <div><span className="cs-kicker">ИНФОРМАЦИЯ</span><h2>Новости и материалы</h2><p>Последние публикации CloudStuff</p></div>
+                <Link href="/news" className="cs-text-link">Все публикации <span aria-hidden="true">→</span></Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {latestNews.map((item) => (
+                  <Link key={item.id} href={`/news/${item.slug}`} className="cs-news-card">
+                    <div className="cs-news-image">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {item.image ? <img src={item.image.startsWith("/uploads/") ? `/api${item.image}` : item.image.startsWith("/") ? `/api/static${item.image}` : item.image} alt="" loading="lazy" /> : <span>CS</span>}
                     </div>
-                    {review.text && <p className="text-sm text-text-gray line-clamp-3 mb-2">{review.text}</p>}
-                    <Link href={`/product/${review.product.slug}`} className="text-xs text-primary hover:underline">{review.product.name}</Link>
-                  </div>
+                    <div className="cs-news-body"><time>{new Date(item.createdAt).toLocaleDateString("ru-RU")}</time><h3>{item.title}</h3><p>{item.excerpt || "Открыть публикацию и прочитать подробнее."}</p><span>Читать материал ↗</span></div>
+                  </Link>
                 ))}
               </div>
             </section>
           </ScrollReveal>
         )}
-
-        {/* CTA bottom banner */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-10">
-            <EditableCTA />
-          </section>
-        </ScrollReveal>
-
-        {/* Age verification */}
-        <section className="max-w-7xl mx-auto px-3 sm:px-4 pb-8 sm:pb-12">
-          <EditableAgeNotice />
-        </section>
       </main>
       <Footer />
     </>

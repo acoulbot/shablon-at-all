@@ -85,6 +85,14 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "ID обязателен" }, { status: 400 });
   }
 
+  const categoryProducts = await prisma.product.findMany({ where: { categoryId: id }, select: { id: true } });
+  const productIds = categoryProducts.map((product) => product.id);
+  if (productIds.length) {
+    const historicalItems = await prisma.orderItem.count({ where: { productId: { in: productIds } } });
+    if (historicalItems > 0) {
+      return Response.json({ error: "В категории есть товары из истории заказов. Сначала перенесите товары в другую категорию." }, { status: 409 });
+    }
+  }
   await prisma.category.delete({ where: { id } });
   return Response.json({ success: true });
 }

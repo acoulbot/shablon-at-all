@@ -1,0 +1,25 @@
+{
+  "name": "rucrm",
+  "version": "2.2.0",
+  "description": "CRM для среднего бизнеса в РФ: клиенты, задачи, воронки, омниканальная переписка, сделки, заказы, печатные формы",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "seed": "node server/seed.js",
+    "migrate": "node scripts/migrate.js",
+    "backup": "node scripts/backup.js",
+    "restore-check": "node scripts/restore-check.js",
+    "lint": "node tools/lint.js",
+    "test": "node --test test/*.test.js",
+    "check": "npm run lint && npm test",
+    "reset": "node -e \"import('node:fs').then(fs=>{fs.rmSync('data',{recursive:true,force:true});console.log('База очищена')})\""
+  },
+  "dependencies": {},
+  "keywords": ["crm", "152-fz", "telegram", "whatsapp", "omnichannel", "postgresql", "s3", "tasks", "import", "amocrm", "bitrix24"],
+  "license": "UNLICENSED"
+}
