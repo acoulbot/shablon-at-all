@@ -54,10 +54,15 @@ export default function QuickOrderButton({ productId, productName }: QuickOrderB
       });
       if (res.ok) {
         setDone(true);
-        showToast("Заявка отправлена! Мы свяжемся с вами.");
+        showToast("Заявка принята. Мы свяжемся с вами.");
         setTimeout(() => { setOpen(false); setDone(false); setName(""); setPhone(""); setEmail(""); }, 3000);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Не удалось отправить заявку. Попробуйте ещё раз.");
       }
-    } catch {} finally {
+    } catch {
+      setError("Нет связи с сервером. Проверьте соединение и попробуйте ещё раз.");
+    } finally {
       setLoading(false);
     }
   };

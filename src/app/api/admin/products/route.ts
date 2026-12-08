@@ -150,6 +150,17 @@ export async function DELETE(request: Request) {
   const { id, ids } = body as { id?: string; ids?: string[] };
 
   if (ids && ids.length > 0) {
+    const referenced = await prisma.orderItem.findMany({
+      where: { productId: { in: ids } },
+      select: { productId: true },
+      distinct: ["productId"],
+    });
+    if (referenced.length) {
+      return Response.json({
+        error: "Часть товаров есть в истории заказов. Чтобы сохранить историю, их нельзя удалять физически.",
+        protectedProductIds: referenced.map((row) => row.productId),
+      }, { status: 409 });
+    }
     const result = await prisma.product.deleteMany({ where: { id: { in: ids } } });
     return Response.json({ success: true, deleted: result.count });
   }
@@ -158,6 +169,10 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "ID обязателен" }, { status: 400 });
   }
 
+  const historicalItems = await prisma.orderItem.count({ where: { productId: id } });
+  if (historicalItems > 0) {
+    return Response.json({ error: "Товар есть в истории заказов. Физическое удаление запрещено, чтобы сохранить историю." }, { status: 409 });
+  }
   await prisma.product.delete({ where: { id } });
   return Response.json({ success: true, deleted: 1 });
 }

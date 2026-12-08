@@ -1,0 +1,9 @@
+[Unit]
+Description=Dispatch pending CloudStuff email and RuCRM deliveries
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/cloudstuff-outbox.env
+ExecStart=/usr/bin/curl --fail --silent --show-error --connect-timeout 5 --max-time 25 -X POST -H "Authorization: Bearer ${OUTBOX_CRON_SECRET}" http://127.0.0.1:3000/api/internal/outbox/dispatch

@@ -1,18 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { NextRequest } from "next/server";
-import jwt from "jsonwebtoken";
-
-const SECRET = process.env.JWT_SECRET || "cloudstuff-secret-key-2024";
+import { getTokenFromRequest, verifyToken } from "@/lib/auth";
 
 function checkAdmin(req: NextRequest) {
-  const auth = req.headers.get("authorization");
-  if (!auth) return false;
-  try {
-    jwt.verify(auth.replace("Bearer ", ""), SECRET);
-    return true;
-  } catch {
-    return false;
-  }
+  const token = getTokenFromRequest(req);
+  return verifyToken(token || "")?.role === "admin";
 }
 
 export async function GET(req: NextRequest) {
@@ -52,6 +44,18 @@ export async function DELETE(req: NextRequest) {
 
   const { id } = await req.json();
   if (!id) return Response.json({ error: "ID обязателен" }, { status: 400 });
+
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, _count: { select: { orders: true } } },
+  });
+  if (!user) return Response.json({ error: "Клиент не найден" }, { status: 404 });
+  if (user._count.orders > 0) {
+    return Response.json({
+      error: "Нельзя удалить клиента с историей заказов. Для сохранения истории используйте архивирование аккаунта.",
+      ordersCount: user._count.orders,
+    }, { status: 409 });
+  }
 
   await prisma.user.delete({ where: { id } });
   return Response.json({ success: true });

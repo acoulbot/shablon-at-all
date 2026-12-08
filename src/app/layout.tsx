@@ -18,18 +18,20 @@ const manrope = Manrope({
   display: "swap",
 });
 
+const IS_STAGING = ["1", "true"].includes((process.env.STAGING_MODE || "").toLowerCase());
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || "https://cloudstuff.ru"),
   verification: {
     google: "7xzsgxBohPMSWymk_1cwY1-vkYcinscTa3zkppOX5gA",
     yandex: "e39765df5b6abb49",
   },
-  title: "CloudStuff — Аксессуары для электронных устройств и вейпов",
-  description: "Интернет-магазин CloudStuff — чехлы, кейсы, зарядные устройства, кабели, powerbank, аксессуары для вейпов и электронных устройств. Доставка по России.",
-  keywords: "аксессуары, чехлы, кейсы, зарядные устройства, кабели, powerbank, вейп аксессуары, CloudStuff, электронные устройства",
+  title: "CloudStuff — каталог товаров и аксессуаров",
+  description: "Каталог CloudStuff: категории, карточки товаров и актуальная информация о проекте.",
+  keywords: "CloudStuff, каталог, товары, аксессуары, категории",
   openGraph: {
-    title: "CloudStuff — Аксессуары для электронных устройств и вейпов",
-    description: "Чехлы, кейсы, зарядные устройства, кабели, powerbank и аксессуары для вейпов. Доставка по России.",
+    title: "CloudStuff — каталог товаров и аксессуаров",
+    description: "Каталог CloudStuff: категории, карточки товаров и актуальная информация о проекте.",
     locale: "ru_RU",
     type: "website",
     siteName: "CloudStuff",
@@ -38,10 +40,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
-  robots: {
-    index: true,
-    follow: true,
-  },
+  robots: IS_STAGING
+    ? { index: false, follow: false, noarchive: true, nosnippet: true }
+    : { index: true, follow: true },
   icons: {
     icon: [
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
@@ -62,20 +63,20 @@ export default function RootLayout({
   return (
     <html lang="ru" className={`h-full antialiased ${inter.variable} ${manrope.variable}`}>
       <head>
-        {process.env.NEXT_PUBLIC_GA_ID && (
+        {!IS_STAGING && process.env.NEXT_PUBLIC_GA_ID && (
           <>
             <script async src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_ID}`} />
             <script dangerouslySetInnerHTML={{ __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${process.env.NEXT_PUBLIC_GA_ID}')` }} />
           </>
         )}
-        {process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID && (
+        {!IS_STAGING && process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID && (
           <>
             <script dangerouslySetInnerHTML={{ __html: `(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=${process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID}','ym');ym(${process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID},'init',{ssr:true,webvisor:true,clickmap:true,ecommerce:"dataLayer",accurateTrackBounce:true,trackLinks:true})` }} />
           </>
         )}
       </head>
       <body className="min-h-full flex flex-col overflow-x-hidden">
-        {process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID && (
+        {!IS_STAGING && process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID && (
           <noscript>
             <div><img src={`https://mc.yandex.ru/watch/${process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID}`} style={{ position: "absolute", left: "-9999px" }} alt="" /></div>
           </noscript>

@@ -1,16 +1,20 @@
-const SMTP_URL = process.env.SMTP_SERVICE_URL || "http://178.253.16.19:3003";
+const SMTP_URL = process.env.SMTP_SERVICE_URL || "";
 const SMTP_KEY = process.env.SMTP_API_KEY || "";
 const FROM_EMAIL = process.env.SMTP_FROM_EMAIL || "noreply@cloudstuff.ru";
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "s4810769@ya.ru";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
 
 async function sendEmail(to: string, subject: string, html: string): Promise<void> {
-  const res = await fetch(`${SMTP_URL}/api/emails`, {
+  if (!SMTP_URL || !SMTP_KEY || !to) {
+    throw new Error("Не настроена отправка почты: проверьте SMTP_SERVICE_URL, SMTP_API_KEY и получателя");
+  }
+  const res = await fetch(`${SMTP_URL.replace(/\/$/, "")}/api/emails`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${SMTP_KEY}`,
     },
     body: JSON.stringify({ from_email: FROM_EMAIL, to, subject, html }),
+    signal: AbortSignal.timeout(8_000),
   });
 
   if (!res.ok) {
@@ -33,6 +37,60 @@ function wrapHtml(content: string): string {
       <p style="text-align: center; color: #94a3b8; font-size: 12px; margin-top: 16px;">&copy; CloudStuff &mdash; cloudstuff.ru</p>
     </div>
   `;
+}
+
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  })[char] || char);
+}
+
+interface LeadNotificationPayload {
+  event_id: string;
+  event_type: string;
+  lead: {
+    id: string;
+    kind: "order" | "quick_order" | "callback";
+    name: string;
+    phone: string;
+    email?: string;
+    address?: string;
+    comment?: string;
+    total?: number;
+    items?: Array<{ name: string; sku?: string; quantity: number; unit_price: number; line_total: number }>;
+  };
+}
+
+export async function sendAdminLeadNotification(payload: LeadNotificationPayload): Promise<void> {
+  if (!ADMIN_EMAIL) throw new Error("Не задан ADMIN_EMAIL: уведомление не отправлено");
+  const lead = payload.lead;
+  const kindLabels: Record<string, string> = {
+    order: "Новый заказ",
+    quick_order: "Быстрый заказ",
+    callback: "Запрос обратного звонка",
+  };
+  const title = kindLabels[lead.kind] || "Новая заявка";
+  const itemsHtml = (lead.items || []).map((item) => `
+    <tr>
+      <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(item.name)}</td>
+      <td style="padding:8px;text-align:center;border-bottom:1px solid #e2e8f0;">${item.quantity}</td>
+      <td style="padding:8px;text-align:right;border-bottom:1px solid #e2e8f0;">${Number(item.line_total).toLocaleString("ru-RU")} ₽</td>
+    </tr>`).join("");
+  const html = wrapHtml(`
+    <h2 style="color:#334155;font-size:18px;margin-top:0;">${title}</h2>
+    <p style="font-size:12px;color:#64748b;">ID заявки: ${escapeHtml(lead.id)} · Событие: ${escapeHtml(payload.event_id)}</p>
+    <table style="width:100%;font-size:14px;margin-bottom:16px;">
+      <tr><td style="color:#64748b;padding:4px 0;">Имя:</td><td><strong>${escapeHtml(lead.name)}</strong></td></tr>
+      <tr><td style="color:#64748b;padding:4px 0;">Телефон:</td><td>${escapeHtml(lead.phone)}</td></tr>
+      ${lead.email ? `<tr><td style="color:#64748b;padding:4px 0;">Email:</td><td>${escapeHtml(lead.email)}</td></tr>` : ""}
+      ${lead.address ? `<tr><td style="color:#64748b;padding:4px 0;">Адрес:</td><td>${escapeHtml(lead.address)}</td></tr>` : ""}
+    </table>
+    ${itemsHtml ? `<table style="width:100%;border-collapse:collapse;font-size:14px;"><thead><tr style="background:#f0f4f8;"><th style="padding:8px;text-align:left;">Позиция</th><th style="padding:8px;">Кол-во</th><th style="padding:8px;text-align:right;">Сумма</th></tr></thead><tbody>${itemsHtml}</tbody></table>` : ""}
+    ${typeof lead.total === "number" ? `<p style="text-align:right;font-size:16px;"><strong>Итого: ${lead.total.toLocaleString("ru-RU")} ₽</strong></p>` : ""}
+    ${lead.comment ? `<p style="font-size:14px;color:#334155;"><strong>Комментарий:</strong><br/>${escapeHtml(lead.comment)}</p>` : ""}
+  `);
+  await sendEmail(ADMIN_EMAIL, `${title} — CloudStuff`, html);
 }
 
 export async function sendVerificationCode(email: string, code: string): Promise<void> {

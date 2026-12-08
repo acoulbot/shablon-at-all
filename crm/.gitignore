@@ -1,0 +1,11 @@
+node_modules/
+data/
+data-test/
+.env
+*.log
+.DS_Store
+
+# Резервные копии не место в репозитории: там персональные данные
+backups/
+*.tar.gz
+*.tar.gz.sha256

@@ -1,0 +1,22 @@
+[Unit]
+Description=CloudStuff staging Next.js app
+After=network.target
+
+[Service]
+Type=simple
+User=cloudstuff-stage
+Group=cloudstuff-stage
+WorkingDirectory=/var/www/cloudstuff-staging/cloudstuff-next-stage/store
+EnvironmentFile=/etc/cloudstuff-staging.env
+Environment=NODE_ENV=production
+Environment=PORT=3101
+ExecStart=/usr/bin/npm run start -- -p 3101
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cloudstuff-staging /var/www/cloudstuff-staging/cloudstuff-next-stage/store/public/uploads
+
+[Install]
+WantedBy=multi-user.target

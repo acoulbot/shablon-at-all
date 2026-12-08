@@ -67,7 +67,7 @@ export function SortableCategories({ categories }: { categories: CategoryItem[] 
           key={cat.id}
           href={editing ? "#" : `/catalog/${cat.slug}`}
           onClick={editing ? (e) => e.preventDefault() : undefined}
-          className="block h-full group bg-bg-white rounded-xl border border-border p-4 sm:p-6 text-center hover:shadow-lg hover:border-primary/30 transition-all hover-lift"
+          className="cs-category-card block h-full group"
           style={{ animationDelay: `${i * 100}ms` }}
         >
           {cat.icon && (cat.icon.startsWith("/") || cat.icon.startsWith("http")) ? (
@@ -75,17 +75,17 @@ export function SortableCategories({ categories }: { categories: CategoryItem[] 
             <img
               src={cat.icon}
               alt={cat.name}
-              className="w-12 h-12 sm:w-14 sm:h-14 object-contain mx-auto mb-3 group-hover:scale-110 transition-transform"
+              className="cs-category-image w-12 h-12 sm:w-14 sm:h-14 object-contain mx-auto mb-3 group-hover:scale-110 transition-transform"
             />
           ) : (
-            <span className="text-3xl sm:text-4xl block mb-3 group-hover:scale-110 transition-transform">
+            <span className="cs-category-emoji text-3xl sm:text-4xl block mb-3 group-hover:scale-110 transition-transform">
               {cat.icon || "📦"}
             </span>
           )}
-          <h3 className="font-heading text-sm sm:text-base font-bold text-text-dark group-hover:text-primary transition-colors mb-1">
+          <h3 className="cs-category-title font-heading text-sm sm:text-base font-bold text-text-dark group-hover:text-primary transition-colors mb-1">
             {cat.name}
           </h3>
-          <span className="text-xs text-text-gray">{cat._count.products} товаров</span>
+          <span className="cs-category-count text-xs text-text-gray">{cat._count.products} позиций</span>
         </Link>
       )}
     />

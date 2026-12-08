@@ -1,14 +1,25 @@
 {
-  "name": "shop",
-  "version": "0.1.0",
+  "name": "cloudstuff-platform",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "seed": "npx tsx prisma/seed.ts",
-    "postinstall": "npx prisma generate"
+    "postinstall": "npx prisma generate",
+    "staging:smoke": "node scripts/staging-smoke.mjs",
+    "staging:integration": "tsx scripts/staging-integration-smoke.ts",
+    "staging:admin": "tsx scripts/create-staging-admin.ts",
+    "db:validate": "prisma validate",
+    "db:deploy": "prisma migrate deploy",
+    "crm:start": "npm --prefix crm start",
+    "crm:dev": "npm --prefix crm run dev",
+    "crm:check": "npm --prefix crm run check",
+    "crm:test": "npm --prefix crm test",
+    "crm:migrate": "npm --prefix crm run migrate",
+    "check": "npm run db:validate && npm run lint && npm run crm:check"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"
@@ -42,5 +53,9 @@
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5"
+  },
+  "description": "CloudStuff интернет-магазин и RuCRM в едином репозитории",
+  "engines": {
+    "node": ">=22.0.0"
   }
 }
