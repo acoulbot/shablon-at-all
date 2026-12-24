@@ -3,6 +3,7 @@ import Footer from "@/components/Footer";
 import Link from "next/link";
 import Image from "next/image";
 import { prisma } from "@/lib/prisma";
+import { decodeRouteSlug } from "@/lib/slugify";
 import { notFound } from "next/navigation";
 import AddToCartButton, { AddPackButton } from "@/components/AddToCartButton";
 import CompareButton from "@/components/CompareButton";
@@ -23,7 +24,7 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = decodeRouteSlug((await params).slug);
   const product = await prisma.product.findFirst({
     where: { slug },
     include: { category: true },
@@ -53,7 +54,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function ProductPage({ params }: PageProps) {
-  const { slug } = await params;
+  const slug = decodeRouteSlug((await params).slug);
   const product = await prisma.product.findFirst({
     where: { slug },
     include: {

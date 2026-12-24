@@ -4,6 +4,7 @@ import ProductCard from "@/components/ProductCard";
 import ScrollReveal from "@/components/ScrollReveal";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { resolveImageSrc } from "@/lib/image-src";
 import { SortableCategories } from "@/components/EditableSection";
 import { EditableText } from "@/components/InlineEdit";
 
@@ -170,7 +171,7 @@ export default async function HomePage() {
                   <Link key={item.id} href={`/news/${item.slug}`} className="cs-news-card">
                     <div className="cs-news-image">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {item.image ? <img src={item.image.startsWith("/uploads/") ? `/api${item.image}` : item.image.startsWith("/") ? `/api/static${item.image}` : item.image} alt="" loading="lazy" /> : <span>CS</span>}
+                      {item.image ? <img src={resolveImageSrc(item.image)} alt="" loading="lazy" /> : <span>CS</span>}
                     </div>
                     <div className="cs-news-body"><time>{new Date(item.createdAt).toLocaleDateString("ru-RU")}</time><h3>{item.title}</h3><p>{item.excerpt || "Открыть публикацию и прочитать подробнее."}</p><span>Читать материал ↗</span></div>
                   </Link>

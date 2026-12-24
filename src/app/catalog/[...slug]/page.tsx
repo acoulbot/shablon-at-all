@@ -9,12 +9,13 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
-import { getCategoryPath } from "@/lib/slugify";
+import { decodeRouteSlug, getCategoryPath } from "@/lib/slugify";
 
 
 export const revalidate = 60;
 
-async function resolveCategory(slugSegments: string[]) {
+async function resolveCategory(routeSegments: string[]) {
+  const slugSegments = routeSegments.map(decodeRouteSlug);
   const leafSlug = slugSegments[slugSegments.length - 1];
   const category = await prisma.category.findUnique({
     where: { slug: leafSlug },

@@ -3,6 +3,7 @@
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
+import { resolveImageSrc } from "@/lib/image-src";
 import { useState, useEffect, startTransition } from "react";
 
 interface LocalCartItem {
@@ -119,7 +120,7 @@ export default function CartPage() {
                     <div className="flex items-center gap-3 sm:gap-4">
                       <div className="w-12 h-12 sm:w-16 sm:h-16 bg-bg-light rounded-lg flex items-center justify-center text-xl sm:text-2xl flex-shrink-0">
                         {item.image ? (
-                          <img src={item.image.startsWith("/uploads/") ? `/api${item.image}` : item.image.startsWith("/") ? `/api/static${item.image}` : item.image} alt="" className="w-full h-full object-contain p-1 rounded-lg" />
+                          <img src={resolveImageSrc(item.image)} alt="" className="w-full h-full object-contain p-1 rounded-lg" />
                         ) : "📦"}
                       </div>
                       <div className="flex-1 min-w-0">

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { resolveImageSrc } from "@/lib/image-src";
 
 interface ProductCardProps {
   id: string;
@@ -15,7 +16,7 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ name, slug, description, image, categoryName, brand }: ProductCardProps) {
-  const imageSrc = image?.startsWith("/uploads/") ? `/api${image}` : image?.startsWith("/") ? `/api/static${image}` : image;
+  const imageSrc = resolveImageSrc(image || "");
 
   return (
     <article className="cs-product-card group">

@@ -104,6 +104,14 @@ export function slugify(text: string): string {
     .replace(/^-|-$/g, "");
 }
 
+export function decodeRouteSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 export function getCategoryPath(
   category: { slug: string; parent?: { slug: string } | null },
 ): string {

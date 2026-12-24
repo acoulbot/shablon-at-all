@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { resolveImageSrc } from "@/lib/image-src";
 
 interface SearchResult {
   id: string;
@@ -76,14 +77,6 @@ export default function Header() {
     setSearchQuery(""); setShowSuggestions(false); setMenuOpen(false);
   };
 
-  const getImageSrc = (image: string) => {
-    if (!image) return "";
-    if (image.startsWith("http")) return image;
-    if (image.startsWith("/uploads/")) return `/api${image}`;
-    if (image.startsWith("/")) return `/api/static${image}`;
-    return image;
-  };
-
   const renderSearchBox = (compact = false) => (
     <div className={`cs-search relative ${compact ? "w-full" : "w-full max-w-[560px]"}`} ref={compact ? undefined : searchRef}>
       <form onSubmit={(event) => { event.preventDefault(); handleSearch(); }}>
@@ -94,7 +87,7 @@ export default function Header() {
         <div className="cs-search-results">
           {suggestions.slice(0, 6).map((item) => (
             <button type="button" key={item.id} onClick={() => goToProduct(item.slug)}>
-              <span className="cs-search-thumb">{item.image ? <Image src={getImageSrc(item.image)} alt="" fill sizes="40px" className="object-contain"/> : "CS"}</span>
+              <span className="cs-search-thumb">{item.image ? <Image src={resolveImageSrc(item.image)} alt="" fill sizes="40px" className="object-contain"/> : "CS"}</span>
               <span className="min-w-0 flex-1"><strong>{item.name}</strong><small>{item.category?.name || "Каталог"}</small></span>
               <span className="cs-search-price">{Number(item.price || 0).toLocaleString("ru-RU")} ₽</span>
             </button>
