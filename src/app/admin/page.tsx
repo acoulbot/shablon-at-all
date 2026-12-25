@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, startTransition } from "react";
 import Link from "next/link";
+import AdminMailPanel, { type MailDraft } from "@/components/AdminMailPanel";
 
 interface Category {
   id: string;
@@ -111,7 +112,9 @@ const statusLabels: Record<string, string> = {
   cancelled: "Отменён",
 };
 
-type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "leads" | "settings" | "site-editor" | "crm-dashboard" | "crm-inbox" | "crm-clients" | "crm-deals" | "crm-tasks";
+type TabType = "analytics" | "categories" | "products" | "popular" | "slider" | "news" | "leads" | "mail" | "settings" | "site-editor" | "crm-dashboard" | "crm-inbox" | "crm-clients" | "crm-deals" | "crm-tasks";
+
+type ComposeOrderMail = (order: { id: string; email: string; name: string }) => void;
 
 interface LeadDelivery {
   id: string;
@@ -139,7 +142,7 @@ interface LeadRow {
   deliveries: { email: LeadDelivery | null; rucrm: LeadDelivery | null };
 }
 
-function LeadsPanel({ token }: { token: string }) {
+function LeadsPanel({ token, composeOrderMail }: { token: string; composeOrderMail: ComposeOrderMail }) {
   const [items, setItems] = useState<LeadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -249,6 +252,11 @@ function LeadsPanel({ token }: { token: string }) {
                   {lead.email && <p className="text-xs text-text-gray">{lead.email}</p>}
                 </div>
                 <div className="flex items-center gap-2">
+                  {lead.email?.trim() && (
+                    <button type="button" onClick={() => composeOrderMail(lead)} className="rounded-lg border border-border px-3 py-2 text-sm text-primary hover:underline">
+                      Написать письмо
+                    </button>
+                  )}
                   {lead.total !== null && <span className="font-bold text-text-dark">{lead.total.toLocaleString("ru-RU")} ₽</span>}
                   <select value={lead.status} onChange={(event) => void updateStatus(lead, event.target.value)} className="border border-border rounded-lg px-3 py-2 text-sm">
                     {Object.entries(statusOptions[lead.kind]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -290,9 +298,10 @@ interface AnalyticsData {
 
 interface MsgItem { id: string; senderId: string; senderRole: string; text: string; createdAt: string; }
 
-function OrdersPanel({ orders, statusLabels, updateOrderStatus, token }: {
+function OrdersPanel({ orders, statusLabels, updateOrderStatus, token, composeOrderMail }: {
   orders: Order[]; statusLabels: Record<string, string>;
   updateOrderStatus: (id: string, status: string) => void; token: string;
+  composeOrderMail: ComposeOrderMail;
 }) {
   const [openChat, setOpenChat] = useState<string | null>(null);
   const [messages, setMessages] = useState<MsgItem[]>([]);
@@ -338,6 +347,19 @@ function OrdersPanel({ orders, statusLabels, updateOrderStatus, token }: {
                   <span className="text-sm text-text-gray ml-2">— {order.user ? `${order.user.name} (${order.user.email})` : `${order.name} (${order.email || order.phone})`}</span>
                 </div>
                 <div className="flex items-center gap-2">
+                  {(order.email?.trim() || order.user?.email?.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => composeOrderMail({
+                        id: order.id,
+                        email: order.email?.trim() || order.user?.email || "",
+                        name: order.name?.trim() || order.user?.name || "",
+                      })}
+                      className="rounded-lg border border-border px-3 py-1 text-sm text-primary hover:underline"
+                    >
+                      Написать письмо
+                    </button>
+                  )}
                   <button onClick={() => toggleChat(order.id)} className={`text-sm px-3 py-1 rounded-lg border ${openChat === order.id ? "bg-primary text-white border-primary" : "border-border text-text-gray hover:text-primary"}`}>
                     💬 Сообщения
                   </button>
@@ -391,10 +413,11 @@ function OrdersPanel({ orders, statusLabels, updateOrderStatus, token }: {
   );
 }
 
-function OperationsPanel({ orders, token, updateOrderStatus }: {
+function OperationsPanel({ orders, token, updateOrderStatus, composeOrderMail }: {
   orders: Order[];
   token: string;
   updateOrderStatus: (id: string, status: string) => void;
+  composeOrderMail: ComposeOrderMail;
 }) {
   const [view, setView] = useState<"leads" | "orders">("leads");
 
@@ -410,7 +433,7 @@ function OperationsPanel({ orders, token, updateOrderStatus }: {
           <button type="button" onClick={() => setView("orders")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${view === "orders" ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-800"}`}>Заказы и сообщения <span className="ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{orders.length}</span></button>
         </div>
       </div>
-      {view === "leads" ? <LeadsPanel token={token} /> : <OrdersPanel orders={orders} statusLabels={statusLabels} updateOrderStatus={updateOrderStatus} token={token} />}
+      {view === "leads" ? <LeadsPanel token={token} composeOrderMail={composeOrderMail} /> : <OrdersPanel orders={orders} statusLabels={statusLabels} updateOrderStatus={updateOrderStatus} token={token} composeOrderMail={composeOrderMail} />}
     </section>
   );
 }
@@ -481,6 +504,18 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [activeTab, setActiveTab] = useState<TabType>("analytics");
+  const [mailDraft, setMailDraft] = useState<MailDraft | null>(null);
+
+  const composeOrderMail: ComposeOrderMail = ({ id, email, name }) => {
+    const number = id.slice(0, 8).toUpperCase();
+    const greeting = name.trim() ? `Здравствуйте, ${name.trim()}!` : "Здравствуйте!";
+    setMailDraft({
+      to: email.trim(),
+      subject: `Заказ №${number} — CloudStuff`,
+      message: `${greeting}\n\nПишем по поводу вашего заказа №${number}.\n\n`,
+    });
+    setActiveTab("mail");
+  };
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -1115,7 +1150,10 @@ export default function AdminPage() {
       { id: "crm-deals", label: "Сделки", hint: "Воронки и этапы", icon: "⊞" },
       { id: "crm-tasks", label: "Задачи", hint: "Поручения и напоминания", icon: "✓" },
     ] },
-    { title: "ПРОДАЖИ", items: [{ id: "leads", label: "Заявки и заказы", hint: "Заказы магазина и контроль доставки", icon: "↗" }] },
+    { title: "ПРОДАЖИ", items: [
+      { id: "leads", label: "Заявки и заказы", hint: "Заказы магазина и контроль доставки", icon: "↗" },
+      { id: "mail", label: "Почта", hint: "Письма клиентам", icon: "✉" },
+    ] },
     { title: "КАТАЛОГ", items: [
       { id: "products", label: "Товары", hint: "Карточки и остатки", icon: "▦" },
       { id: "categories", label: "Категории", hint: "Структура каталога", icon: "▤" },
@@ -1155,7 +1193,10 @@ export default function AdminPage() {
                   <p className="mb-1.5 px-3 pt-1 text-[9px] font-extrabold tracking-[.15em] text-slate-400">{group.title}</p>
                   <div className="space-y-1">
                     {group.items.map((item) => (
-                      <button key={item.id} type="button" onClick={() => setActiveTab(item.id)} aria-current={activeTab === item.id ? "page" : undefined}
+                      <button key={item.id} type="button" onClick={() => {
+                        if (item.id === "mail" && activeTab !== "mail") setMailDraft(null);
+                        setActiveTab(item.id);
+                      }} aria-current={activeTab === item.id ? "page" : undefined}
                         className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${activeTab === item.id ? "bg-[#edf4f7] text-[#426f84] ring-1 ring-inset ring-[#dce9ef]" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
                         <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base ${activeTab === item.id ? "bg-white text-[#638da1] shadow-sm" : "bg-slate-100 text-slate-500 group-hover:bg-white"}`} aria-hidden="true">{item.icon}</span>
                         <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-bold">{item.label}</span><span className={`mt-0.5 hidden truncate text-[9px] sm:block ${activeTab === item.id ? "text-[#7896a5]" : "text-slate-400"}`}>{item.hint}</span></span>
@@ -1211,7 +1252,8 @@ export default function AdminPage() {
               {activeTab.startsWith("crm-") && <CrmWorkspace token={token} route={CRM_ROUTES[activeTab as Extract<TabType, `crm-${string}`>]} />}
 
               {/* Единое рабочее пространство продаж */}
-              {activeTab === "leads" && <OperationsPanel orders={orders} token={token} updateOrderStatus={updateOrderStatus} />}
+              {activeTab === "leads" && <OperationsPanel orders={orders} token={token} updateOrderStatus={updateOrderStatus} composeOrderMail={composeOrderMail} />}
+              {activeTab === "mail" && <AdminMailPanel token={token} draft={mailDraft} />}
 
         {/* Categories */}
         {activeTab === "categories" && (

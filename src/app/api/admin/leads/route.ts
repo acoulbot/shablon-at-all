@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true, name: true, phone: true, email: true, status: true,
         total: true, createdAt: true, address: true, comment: true,
+        user: { select: { email: true } },
         items: { select: { quantity: true, price: true, productName: true, productSku: true, product: { select: { name: true } } } },
       },
     }),
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
   const items = [
     ...orders.map((order) => ({
       id: order.id, kind: "order", title: `Заказ · ${order.items.length} поз.`,
-      name: order.name, phone: order.phone, email: order.email, status: order.status,
+      name: order.name, phone: order.phone, email: order.email?.trim() || order.user?.email || "", status: order.status,
       total: order.total, comment: order.comment, address: order.address,
       items: order.items.map((item) => ({
         name: item.productName || item.product?.name || "Товар из архива",

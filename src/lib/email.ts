@@ -46,6 +46,19 @@ function escapeHtml(value: unknown): string {
   })[char] || char);
 }
 
+export function getAdminMailSettings() {
+  return {
+    configured: Boolean(SMTP_URL && SMTP_KEY && FROM_EMAIL),
+    senderEmail: FROM_EMAIL,
+    notificationEmail: ADMIN_EMAIL,
+  };
+}
+
+export async function sendAdminMessage(to: string, subject: string, message: string): Promise<void> {
+  const content = escapeHtml(message).replace(/\r?\n/g, "<br>");
+  await sendEmail(to, subject, wrapHtml(`<p style="overflow-wrap:anywhere">${content}</p>`));
+}
+
 interface LeadNotificationPayload {
   event_id: string;
   event_type: string;
