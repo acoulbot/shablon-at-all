@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { showToast } from "@/components/Toast";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal } from "@/lib/order-minimum";
 
 function formatPhone(value: string): string {
   const digits = value.replace(/\D/g, "");
@@ -18,9 +19,10 @@ function formatPhone(value: string): string {
 interface QuickOrderButtonProps {
   productId: string;
   productName: string;
+  price: number;
 }
 
-export default function QuickOrderButton({ productId, productName }: QuickOrderButtonProps) {
+export default function QuickOrderButton({ productId, productName, price }: QuickOrderButtonProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -28,9 +30,15 @@ export default function QuickOrderButton({ productId, productName }: QuickOrderB
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const count = Number(quantity);
+  const validQuantity = Number.isInteger(count) && count >= 1 && count <= 100;
+  const total = orderLineTotal(price, validQuantity ? count : 0);
+  const canOrder = validQuantity && meetsOrderMinimum(total);
 
   const submit = async () => {
     setError("");
+    if (!canOrder) { setError(MINIMUM_ORDER_MESSAGE); return; }
     if (!name.trim()) { setError("Введите имя"); return; }
     if (/\d/.test(name)) { setError("Имя — только буквы, без цифр"); return; }
 
@@ -50,12 +58,12 @@ export default function QuickOrderButton({ productId, productName }: QuickOrderB
       const res = await fetch("/api/quick-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), phone: phone.trim(), email: email.trim(), productId, productName }),
+        body: JSON.stringify({ name: name.trim(), phone: phone.trim(), email: email.trim(), productId, quantity: count }),
       });
       if (res.ok) {
         setDone(true);
         showToast("Заявка принята. Мы свяжемся с вами.");
-        setTimeout(() => { setOpen(false); setDone(false); setName(""); setPhone(""); setEmail(""); }, 3000);
+        setTimeout(() => { setOpen(false); setDone(false); setName(""); setPhone(""); setEmail(""); setQuantity("1"); }, 3000);
       } else {
         const data = await res.json().catch(() => ({}));
         setError(data.error || "Не удалось отправить заявку. Попробуйте ещё раз.");
@@ -118,9 +126,16 @@ export default function QuickOrderButton({ productId, productName }: QuickOrderB
                   placeholder="Email"
                   className="w-full border border-border rounded-lg px-3 py-2.5 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 />
+                <label className="mb-3 block text-sm font-medium">
+                  Количество
+                  <input type="number" min={1} max={100} value={quantity} onChange={(event) => setQuantity(event.target.value)} className="mt-1 block w-full rounded-lg border border-border px-3 py-2" />
+                </label>
+                <p className="mb-3 text-sm text-text-gray">
+                  {validQuantity ? `Итого: ${total.toLocaleString("ru-RU")} ₽. ${canOrder ? "" : MINIMUM_ORDER_MESSAGE}` : "Укажите количество от 1 до 100."}
+                </p>
                 <button
                   onClick={submit}
-                  disabled={loading}
+                  disabled={loading || !canOrder}
                   className="w-full py-2.5 bg-accent hover:bg-accent-dark text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
                 >
                   {loading ? "Отправка..." : "Оформить заказ"}

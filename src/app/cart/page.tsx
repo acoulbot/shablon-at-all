@@ -4,6 +4,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
 import { resolveImageSrc } from "@/lib/image-src";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal, orderTotal } from "@/lib/order-minimum";
 import { useState, useEffect, startTransition } from "react";
 
 interface LocalCartItem {
@@ -59,13 +60,11 @@ export default function CartPage() {
     saveCart(updated);
   };
 
-  const getItemPrice = (item: LocalCartItem) => {
-    if (item.isPack) return Math.round(item.price * item.quantity * 0.9);
-    return item.price * item.quantity;
-  };
-
-  const subtotal = items.reduce((sum, item) => sum + getItemPrice(item), 0);
-  const packDiscount = items.filter(i => i.isPack).reduce((sum, item) => sum + Math.round(item.price * item.quantity * 0.1), 0);
+  const getItemPrice = (item: LocalCartItem) => orderLineTotal(item.price, item.quantity, item.isPack);
+  const subtotal = orderTotal(items.map(getItemPrice));
+  const packDiscount = orderTotal(items.filter((item) => item.isPack).map((item) =>
+    orderLineTotal(item.price, item.quantity) - getItemPrice(item),
+  ));
   const discountAmount = promoDiscount
     ? promoDiscount.discountType === "percent"
       ? Math.round(subtotal * promoDiscount.discountValue / 100)
@@ -198,9 +197,11 @@ export default function CartPage() {
                     <span className="text-lg font-bold text-text-dark">{total.toLocaleString("ru-RU")} ₽</span>
                   </div>
                 </div>
-                <Link href="/checkout" className="block w-full bg-accent hover:bg-accent-dark text-white px-8 py-3 rounded-lg transition-colors font-medium text-lg text-center">
-                  Оформить заказ
-                </Link>
+                {meetsOrderMinimum(subtotal) ? (
+                  <Link href="/checkout" className="block w-full bg-accent hover:bg-accent-dark text-white px-8 py-3 rounded-lg transition-colors font-medium text-lg text-center">
+                    Оформить заказ
+                  </Link>
+                ) : <p role="status" className="rounded-lg bg-bg-light p-3 text-center text-sm font-medium">{MINIMUM_ORDER_MESSAGE}</p>}
               </div>
             </>
           )}

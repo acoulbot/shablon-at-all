@@ -1,5 +1,6 @@
 import Footer from "@/components/Footer";
 import Header from "@/components/Header";
+import HeroSlider from "@/components/HeroSlider";
 import { SortableCategories } from "@/components/EditableSection";
 import { EditableText } from "@/components/InlineEdit";
 import { resolveImageSrc } from "@/lib/image-src";
@@ -10,7 +11,7 @@ import styles from "./home.module.css";
 export const revalidate = 60;
 
 export default async function HomePage() {
-  const [categoryRows, selected, news] = await Promise.all([
+  const [categoryRows, selected, news, slides] = await Promise.all([
     prisma.category.findMany({
       where: { parentId: null },
       orderBy: [{ order: "asc" }, { id: "asc" }],
@@ -31,6 +32,11 @@ export default async function HomePage() {
       take: 3,
       orderBy: { createdAt: "desc" },
       select: { id: true, title: true, slug: true, image: true, createdAt: true },
+    }),
+    prisma.sliderImage.findMany({
+      where: { active: true },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: { id: true, title: true, subtitle: true, imageUrl: true, link: true },
     }),
   ]);
 
@@ -73,7 +79,12 @@ export default async function HomePage() {
           </section>
         )}
 
-        <div className="cs-container">
+        {slides.length > 0 ? (
+          <section id="home-slider" className="cs-container" aria-label="Баннеры главной страницы">
+            <h1 className="sr-only">Каталог CloudStuff</h1>
+            <HeroSlider slides={slides} />
+          </section>
+        ) : <div className="cs-container">
           <section className={styles.hero} aria-labelledby="home-title">
             <div className={styles.heroCopy}>
               <h1 id="home-title">
@@ -92,7 +103,7 @@ export default async function HomePage() {
               </Link>
             ) : <div className={styles.heroMark} aria-hidden="true">CS</div>}
           </section>
-        </div>
+        </div>}
 
         {products.length > 0 && (
           <section aria-labelledby="home-products" className="cs-container">

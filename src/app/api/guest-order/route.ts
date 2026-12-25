@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enqueueLeadDeliveries, dispatchOutboxEvents } from "@/lib/delivery-outbox";
 import { buildLeadPayload } from "@/lib/lead-payload";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal, orderTotal } from "@/lib/order-minimum";
 
 interface GuestCartItem {
   productId: string;
@@ -57,9 +58,7 @@ export async function POST(req: NextRequest) {
 
     const calculated = items.map((item) => {
       const product = productMap.get(item.productId)!;
-      const lineTotal = item.isPack
-        ? Math.round(product.price * item.quantity * 0.9 * 100) / 100
-        : Math.round(product.price * item.quantity * 100) / 100;
+      const lineTotal = orderLineTotal(product.price, item.quantity, item.isPack);
       return {
         productId: product.id,
         productName: product.name,
@@ -70,7 +69,10 @@ export async function POST(req: NextRequest) {
         lineTotal,
       };
     });
-    const total = Math.round(calculated.reduce((sum, item) => sum + item.lineTotal, 0) * 100) / 100;
+    const total = orderTotal(calculated.map((item) => item.lineTotal));
+    if (!meetsOrderMinimum(total)) {
+      return NextResponse.json({ error: MINIMUM_ORDER_MESSAGE }, { status: 400 });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.order.create({

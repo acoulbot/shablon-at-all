@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal, orderTotal } from "@/lib/order-minimum";
 
 function getUserId(request: Request): string | null {
   const token = getTokenFromRequest(request);
@@ -39,7 +40,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Корзина пуста" }, { status: 400 });
   }
 
-  const total = cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const total = orderTotal(cartItems.map((item) => orderLineTotal(item.product.price, item.quantity, item.isPack)));
+  if (!meetsOrderMinimum(total)) {
+    return Response.json({ error: MINIMUM_ORDER_MESSAGE }, { status: 400 });
+  }
 
   const order = await prisma.order.create({
     data: {
@@ -54,6 +58,7 @@ export async function POST(request: Request) {
           productId: item.productId,
           quantity: item.quantity,
           price: item.product.price,
+          isPack: item.isPack,
         })),
       },
     },
