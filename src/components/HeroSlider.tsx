@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { resolveImageSrc } from "@/lib/image-src";
 
 interface Slide {
   id: string;
@@ -15,16 +16,11 @@ interface HeroSliderProps {
   slides: Slide[];
 }
 
-function resolveImageUrl(url: string): string {
-  if (!url) return url;
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  if (url.startsWith("/api/")) return url;
-  return `/api/static${url.startsWith("/") ? url : `/${url}`}`;
-}
-
 export default function HeroSlider({ slides }: HeroSliderProps) {
   const [current, setCurrent] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [pointerOver, setPointerOver] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
   const touchStart = useRef<number | null>(null);
   const touchEnd = useRef<number | null>(null);
 
@@ -44,10 +40,10 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
   }, [current, slides.length, goTo]);
 
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (slides.length <= 1 || pointerOver || focusWithin || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(next, 5000);
     return () => clearInterval(timer);
-  }, [next, slides.length]);
+  }, [next, slides.length, pointerOver, focusWithin]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     touchEnd.current = null;
@@ -80,6 +76,12 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
   return (
     <div
       className="relative rounded-xl overflow-hidden group"
+      onMouseEnter={() => setPointerOver(true)}
+      onMouseLeave={() => setPointerOver(false)}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
+      }}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -88,16 +90,17 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
         {slides.map((slide, index) => (
           <div
             key={slide.id}
+            aria-hidden={index !== current}
             className={`absolute inset-0 transition-all duration-600 ease-in-out ${
               index === current
                 ? "opacity-100 scale-100"
                 : "opacity-0 scale-105 pointer-events-none"
             }`}
           >
-            <Link href={slide.link || "#"}>
+            <Link href={/^(?:\/(?![\/\\])|https?:\/\/)/i.test(slide.link) ? slide.link : "/catalog"} tabIndex={index === current ? 0 : -1}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={resolveImageUrl(slide.imageUrl)}
+                src={resolveImageSrc(/^(?:\/|https?:\/\/)/i.test(slide.imageUrl) ? slide.imageUrl : `/${slide.imageUrl}`)}
                 alt={slide.title ? `${slide.title} — CloudStuff` : `Баннер ${index + 1} — CloudStuff`}
                 className="absolute inset-0 w-full h-full object-cover"
                 fetchPriority={index === 0 ? "high" : undefined}
@@ -141,7 +144,7 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
           <button
             onClick={prev}
             aria-label="Предыдущий слайд"
-            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/40 backdrop-blur-sm rounded-full p-2 sm:p-3 opacity-0 group-hover:opacity-100 transition-all"
+            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 bg-black/45 hover:bg-black/65 backdrop-blur-sm rounded-full p-2 sm:p-3 transition-colors"
           >
             <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -150,7 +153,7 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
           <button
             onClick={next}
             aria-label="Следующий слайд"
-            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/40 backdrop-blur-sm rounded-full p-2 sm:p-3 opacity-0 group-hover:opacity-100 transition-all"
+            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 bg-black/45 hover:bg-black/65 backdrop-blur-sm rounded-full p-2 sm:p-3 transition-colors"
           >
             <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -162,6 +165,7 @@ export default function HeroSlider({ slides }: HeroSliderProps) {
                 key={index}
                 onClick={() => goTo(index)}
                 aria-label={`Слайд ${index + 1}`}
+                aria-current={index === current ? "true" : undefined}
                 className={`rounded-full transition-all duration-300 ${
                   index === current
                     ? "w-6 sm:w-8 h-2.5 sm:h-3 bg-white"

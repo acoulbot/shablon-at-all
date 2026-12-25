@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enqueueLeadDeliveries, dispatchOutboxEvents } from "@/lib/delivery-outbox";
 import { buildLeadPayload } from "@/lib/lead-payload";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal } from "@/lib/order-minimum";
 
 export async function POST(req: NextRequest) {
   try {
@@ -27,6 +28,10 @@ export async function POST(req: NextRequest) {
 
     const product = await prisma.product.findUnique({ where: { id: productId } });
     if (!product) return NextResponse.json({ error: "Товар не найден или недоступен" }, { status: 404 });
+    const total = orderLineTotal(product.price, quantity);
+    if (!meetsOrderMinimum(total)) {
+      return NextResponse.json({ error: MINIMUM_ORDER_MESSAGE }, { status: 400 });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const quickOrder = await tx.quickOrder.create({
@@ -43,13 +48,14 @@ export async function POST(req: NextRequest) {
           name,
           phone,
           email,
+          total,
           items: [{
             product_id: product.id,
             sku: product.code || "",
             name: product.name,
             quantity,
             unit_price: product.price,
-            line_total: Math.round(product.price * quantity * 100) / 100,
+            line_total: total,
           }],
         }),
       );

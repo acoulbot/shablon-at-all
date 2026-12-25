@@ -255,7 +255,7 @@ export default async function ProductPage({ params }: PageProps) {
               {/* Quick order */}
               {product.inStock > 0 && (
                 <div className="mb-4">
-                  <QuickOrderButton productId={product.id} productName={product.name} />
+                  <QuickOrderButton productId={product.id} productName={product.name} price={product.price} />
                 </div>
               )}
 

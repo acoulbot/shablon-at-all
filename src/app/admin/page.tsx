@@ -521,6 +521,9 @@ export default function AdminPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [slides, setSlides] = useState<SliderImage[]>([]);
+  const [slideBusy, setSlideBusy] = useState(false);
+  const [slideError, setSlideError] = useState("");
+  const [slideNotice, setSlideNotice] = useState("");
   const [news, setNews] = useState<NewsItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
 
@@ -589,7 +592,7 @@ export default function AdminPage() {
     const [catRes, prodRes, slideRes, newsRes, ordersRes, pagesRes] = await Promise.all([
       fetch("/api/admin/categories", { headers: hdrs() }),
       fetch("/api/admin/products", { headers: hdrs() }),
-      fetch("/api/admin/slider", { headers: hdrs() }),
+      fetch("/api/admin/slider", { headers: hdrs(), cache: "no-store" }),
       fetch("/api/admin/news", { headers: hdrs() }),
       fetch("/api/admin/orders", { headers: hdrs() }),
       fetch("/api/admin/pages", { headers: hdrs() }),
@@ -597,6 +600,7 @@ export default function AdminPage() {
     if (catRes.ok) setCategories(await catRes.json());
     if (prodRes.ok) setProducts(await prodRes.json());
     if (slideRes.ok) setSlides(await slideRes.json());
+    else setSlideError("Не удалось загрузить сохранённые слайды.");
     if (newsRes.ok) setNews(await newsRes.json());
     if (ordersRes.ok) setOrders(await ordersRes.json());
     if (pagesRes.ok) {
@@ -897,14 +901,38 @@ export default function AdminPage() {
   // Slider CRUD
   const saveSlide = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (slideBusy || uploadingImage === "slider") return;
+    setSlideError("");
+    setSlideNotice("");
+    if (!slideForm.imageUrl.trim()) {
+      setSlideError("Загрузите изображение или укажите его адрес.");
+      return;
+    }
     const method = editingSlide ? "PUT" : "POST";
     const newOrder = editingSlide ? editingSlide.order : (slides.length > 0 ? Math.max(...slides.map((s) => s.order)) + 1 : 0);
     const body = editingSlide
       ? { id: editingSlide.id, ...slideForm, order: editingSlide.order }
       : { ...slideForm, order: newOrder };
-    await fetch("/api/admin/slider", { method, headers: hdrs(), body: JSON.stringify(body) });
-    setSlideForm({ title: "", subtitle: "", imageUrl: "", link: "", order: "0", active: true });
-    setEditingSlide(null); fetchData();
+    setSlideBusy(true);
+    try {
+      const response = await fetch("/api/admin/slider", { method, headers: hdrs(), body: JSON.stringify(body) });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        setSlideError(result?.error || "Не удалось сохранить слайд.");
+        return;
+      }
+      const saved: SliderImage = await response.json();
+      setSlides((previous) => previous.some((slide) => slide.id === saved.id)
+        ? previous.map((slide) => slide.id === saved.id ? saved : slide)
+        : [...previous, saved]);
+      setSlideForm({ title: "", subtitle: "", imageUrl: "", link: "", order: "0", active: true });
+      setEditingSlide(null);
+      setSlideNotice(saved.active ? "Слайд сохранён и опубликован на главной." : "Слайд сохранён как скрытый.");
+    } catch {
+      setSlideError("Не удалось подтвердить сохранение. Проверьте список слайдов перед повтором.");
+    } finally {
+      setSlideBusy(false);
+    }
   };
 
   const deleteSlide = async (id: string) => {
@@ -1193,7 +1221,7 @@ export default function AdminPage() {
       { id: "popular", label: "Главные товары", hint: "Подборка для главной страницы", icon: "✧" },
     ] },
     { title: "ВИТРИНА", items: [
-      { id: "slider", label: "Главная страница", hint: "Баннеры и блоки", icon: "▣" },
+      { id: "slider", label: "Главная страница", hint: "Слайды и порядок показа", icon: "▣" },
       { id: "news", label: "Публикации", hint: "Новости и материалы", icon: "◷" },
       { id: "site-editor", label: "Страницы", hint: "Тексты и информация", icon: "¶" },
     ] },
@@ -1727,6 +1755,8 @@ export default function AdminPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-4">{editingSlide ? "Редактировать" : "Добавить"} слайд</h2>
+              {slideError && <p role="alert" className="mb-3 text-sm text-danger">{slideError}</p>}
+              {slideNotice && <p role="status" className="mb-3 text-sm text-text-gray">{slideNotice}</p>}
               <form onSubmit={saveSlide} className="space-y-3">
                 <input type="text" placeholder="Заголовок" value={slideForm.title} onChange={(e) => setSlideForm({ ...slideForm, title: e.target.value })} className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 <input type="text" placeholder="Подзаголовок" value={slideForm.subtitle} onChange={(e) => setSlideForm({ ...slideForm, subtitle: e.target.value })} className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
@@ -1742,15 +1772,20 @@ export default function AdminPage() {
                       <input type="file" accept=".jpg,.jpeg,.png,.webp,.svg" className="hidden" disabled={uploadingImage === "slider"} onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        if (file.size > 10 * 1024 * 1024) { alert("Максимальный размер файла: 10 МБ"); e.target.value = ""; return; }
+                        if (file.size > 10 * 1024 * 1024) { setSlideError("Максимальный размер файла — 10 МБ."); e.target.value = ""; return; }
+                        setSlideError("");
+                        setSlideNotice("");
                         setUploadingImage("slider");
                         try {
                           const fd = new FormData();
                           fd.append("file", file);
                           const res = await fetch("/api/admin/upload", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
-                          if (res.ok) { const data = await res.json(); setSlideForm((prev) => ({ ...prev, imageUrl: data.url })); }
-                          else { const text = await res.text(); try { const err = JSON.parse(text); alert(err.error || "Ошибка загрузки"); } catch { alert("Ошибка загрузки изображения. Попробуйте файл меньшего размера."); } }
-                        } catch { alert("Ошибка соединения с сервером"); }
+                          const data = await res.json().catch(() => null);
+                          if (res.ok && typeof data?.url === "string") {
+                            setSlideForm((prev) => ({ ...prev, imageUrl: data.url }));
+                            setSlideNotice("Изображение загружено. Сохраните слайд, чтобы добавить его в список.");
+                          } else setSlideError(data?.error || "Не удалось загрузить изображение.");
+                        } catch { setSlideError("Не удалось загрузить изображение. Проверьте соединение."); }
                         finally { setUploadingImage(null); e.target.value = ""; }
                       }} />
                     </label>
@@ -1759,23 +1794,25 @@ export default function AdminPage() {
                   {slideForm.imageUrl && (
                     <div className="mt-2 rounded-lg overflow-hidden border border-border">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={slideForm.imageUrl} alt="Превью" className="w-full h-24 object-cover" />
+                      <img src={resolveImageSrc(slideForm.imageUrl)} alt="Превью" className="w-full h-24 object-cover" />
                     </div>
                   )}
                 </div>
-                <input type="text" placeholder="Ссылка" value={slideForm.link} onChange={(e) => setSlideForm({ ...slideForm, link: e.target.value })} className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
+                <input type="text" placeholder="Ссылка на товар или раздел" value={slideForm.link} onChange={(e) => setSlideForm({ ...slideForm, link: e.target.value })} className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 <label className="flex items-center gap-2 text-sm text-text-gray">
                   <input type="checkbox" checked={slideForm.active} onChange={(e) => setSlideForm({ ...slideForm, active: e.target.checked })} className="accent-primary" /> Активен
                 </label>
                 <div className="flex gap-2">
-                  <button type="submit" className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg">{editingSlide ? "Сохранить" : "Добавить"}</button>
+                  <button type="submit" disabled={slideBusy || uploadingImage === "slider"} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-50">{slideBusy ? "Сохранение…" : "Сохранить слайд"}</button>
                   {editingSlide && <button type="button" onClick={() => { setEditingSlide(null); setSlideForm({ title: "", subtitle: "", imageUrl: "", link: "", order: "0", active: true }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
                 </div>
               </form>
             </div>
             <div className="lg:col-span-2 bg-bg-white rounded-xl border border-border p-5">
-              <h2 className="font-bold text-text-dark mb-4">Порядок слайдов ({slides.length})</h2>
-              <p className="text-xs text-text-gray mb-3">Используйте стрелки для изменения порядка отображения</p>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-text-dark">Сохранённые слайды ({slides.length})</h2>
+                {slides.some((slide) => slide.active) && <Link href="/#home-slider" target="_blank" rel="noopener" className="text-sm text-primary hover:underline">Открыть слайдер на сайте ↗</Link>}
+              </div>
               {slides.length === 0 ? <p className="text-text-gray text-sm">Слайдов пока нет</p> : (
                 <div className="space-y-2">
                   {[...slides].sort((a, b) => a.order - b.order).map((slide, idx) => (
@@ -1799,13 +1836,14 @@ export default function AdminPage() {
                         </button>
                       </div>
                       <span className="w-8 h-8 bg-primary/10 text-primary rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">{idx + 1}</span>
-                      <div className="w-20 h-14 bg-border rounded overflow-hidden flex-shrink-0">
+                      <a href={resolveImageSrc(slide.imageUrl)} target="_blank" rel="noopener" className="w-20 h-14 bg-border rounded overflow-hidden flex-shrink-0" aria-label="Открыть изображение слайда">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={slide.imageUrl} alt={slide.title ? `${slide.title} — слайд` : `Слайд ${idx + 1}`} className="w-full h-full object-cover" />
-                      </div>
+                        <img src={resolveImageSrc(slide.imageUrl)} alt={slide.title ? `${slide.title} — слайд` : `Слайд ${idx + 1}`} className="w-full h-full object-cover" />
+                      </a>
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-text-dark text-sm truncate">{slide.title || "Без названия"}</p>
                         <p className="text-xs text-text-gray truncate">{slide.subtitle}</p>
+                        {slide.link && <p className="truncate text-xs text-text-gray" title={slide.link}>{slide.link}</p>}
                         <span className={`text-xs ${slide.active ? "text-success" : "text-danger"}`}>{slide.active ? "Активен" : "Скрыт"}</span>
                       </div>
                       <div className="flex gap-2 flex-shrink-0">

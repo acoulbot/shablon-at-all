@@ -2,6 +2,7 @@
 
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { meetsOrderMinimum, MINIMUM_ORDER_MESSAGE, orderLineTotal, orderTotal } from "@/lib/order-minimum";
 import Link from "next/link";
 import { useState, useEffect, startTransition } from "react";
 
@@ -67,10 +68,8 @@ export default function CheckoutPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const total = items.reduce((sum, item) => {
-    if (item.isPack) return sum + Math.round(item.price * item.quantity * 0.9);
-    return sum + item.price * item.quantity;
-  }, 0);
+  const total = orderTotal(items.map((item) => orderLineTotal(item.price, item.quantity, item.isPack)));
+  const canOrder = meetsOrderMinimum(total);
 
   const validateForm = (): boolean => {
     const errors: Record<string, string> = {};
@@ -148,6 +147,7 @@ export default function CheckoutPage() {
 
   const handleSubmit = async () => {
     setError("");
+    if (!canOrder) { setError(MINIMUM_ORDER_MESSAGE); return; }
     if (!validateForm()) { setStep(2); return; }
     if (!emailVerified) { setStep(3); return; }
     setLoading(true);
@@ -248,7 +248,7 @@ export default function CheckoutPage() {
                               <p className="text-sm font-medium text-text-dark">{item.name}</p>
                               <p className="text-xs text-text-gray">{item.quantity} шт. × {item.price.toLocaleString("ru-RU")} ₽</p>
                             </div>
-                            <span className="font-medium text-text-dark">{(item.price * item.quantity).toLocaleString("ru-RU")} ₽</span>
+                            <span className="font-medium text-text-dark">{orderLineTotal(item.price, item.quantity, item.isPack).toLocaleString("ru-RU")} ₽</span>
                           </div>
                         ))}
                       </div>
@@ -429,7 +429,7 @@ export default function CheckoutPage() {
                       {items.map((item) => (
                         <div key={`${item.productId}-${item.isPack}`} className="flex justify-between text-sm text-text-dark py-1">
                           <span>{item.name} × {item.quantity}</span>
-                          <span>{(item.price * item.quantity).toLocaleString("ru-RU")} ₽</span>
+                          <span>{orderLineTotal(item.price, item.quantity, item.isPack).toLocaleString("ru-RU")} ₽</span>
                         </div>
                       ))}
                       <button onClick={() => setStep(1)} className="text-primary text-sm hover:underline mt-2">Изменить</button>
@@ -437,7 +437,7 @@ export default function CheckoutPage() {
                   </div>
                   <div className="flex gap-3 mt-4">
                     <button onClick={() => setStep(3)} className="px-6 py-3 border border-border rounded-lg hover:bg-bg-light text-text-dark font-medium">Назад</button>
-                    <button onClick={handleSubmit} disabled={loading || items.length === 0}
+                    <button onClick={handleSubmit} disabled={loading || !canOrder}
                       className="flex-1 bg-primary text-white py-3 rounded-lg hover:bg-primary-dark transition-colors font-medium disabled:opacity-50">
                       {loading ? "Оформляем..." : "Подтвердить заказ"}
                     </button>
@@ -454,7 +454,7 @@ export default function CheckoutPage() {
                   {items.map((item) => (
                     <div key={`${item.productId}-${item.isPack}`} className="flex justify-between text-text-gray">
                       <span className="truncate mr-2">{item.name} × {item.quantity}</span>
-                      <span className="flex-shrink-0">{(item.price * item.quantity).toLocaleString("ru-RU")} ₽</span>
+                      <span className="flex-shrink-0">{orderLineTotal(item.price, item.quantity, item.isPack).toLocaleString("ru-RU")} ₽</span>
                     </div>
                   ))}
                 </div>
@@ -462,6 +462,7 @@ export default function CheckoutPage() {
                   <span>Итого:</span>
                   <span className="text-primary">{total.toLocaleString("ru-RU")} ₽</span>
                 </div>
+                {!canOrder && <p role="status" className="mt-2 text-sm text-danger">{MINIMUM_ORDER_MESSAGE}</p>}
               </div>
             </div>
           </div>
