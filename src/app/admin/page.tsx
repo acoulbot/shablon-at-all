@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, startTransition } from "react";
 import Link from "next/link";
+import { resolveImageSrc } from "@/lib/image-src";
 import AdminMailPanel, { type MailDraft } from "@/components/AdminMailPanel";
 
 interface Category {
@@ -547,6 +548,9 @@ export default function AdminPage() {
   const [filterCategory, setFilterCategory] = useState("");
   const [hideOutOfStock, setHideOutOfStock] = useState(false);
   const [productSearch, setProductSearch] = useState("");
+  const [featuredSearch, setFeaturedSearch] = useState("");
+  const [featuredUpdating, setFeaturedUpdating] = useState(false);
+  const [featuredError, setFeaturedError] = useState("");
   const [prodPage, setProdPage] = useState(1);
   const PROD_PER_PAGE = 10;
   const [bulkCategoryId, setBulkCategoryId] = useState("");
@@ -1140,6 +1144,35 @@ export default function AdminPage() {
     );
   }
 
+  const featuredProducts = products.filter((product) => product.isFeatured);
+  const featuredQuery = featuredSearch.trim().toLocaleLowerCase("ru-RU");
+  const featuredCandidates = activeTab === "popular" ? products.filter((product) =>
+    !product.isFeatured && [product.name, product.brand, product.category?.name].some((value) =>
+      value?.toLocaleLowerCase("ru-RU").includes(featuredQuery),
+    ),
+  ).slice(0, 40) : [];
+
+  async function updateFeatured(id: string, isFeatured: boolean) {
+    setFeaturedUpdating(true);
+    setFeaturedError("");
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "PATCH",
+        headers: hdrs(),
+        body: JSON.stringify({ id, isFeatured }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Не удалось изменить подборку.");
+      }
+      setProducts((current) => current.map((product) => product.id === id ? { ...product, isFeatured } : product));
+    } catch (error) {
+      setFeaturedError(error instanceof Error ? error.message : "Не удалось изменить подборку.");
+    } finally {
+      setFeaturedUpdating(false);
+    }
+  }
+
   const topCategories = categories.filter((c) => !c.parentId);
   const navGroups: { title: string; items: { id: TabType; label: string; hint: string; icon: string }[] }[] = [
     { title: "РАБОЧИЙ СТОЛ", items: [{ id: "analytics", label: "Обзор", hint: "Состояние магазина и продаж", icon: "⌂" }] },
@@ -1157,7 +1190,7 @@ export default function AdminPage() {
     { title: "КАТАЛОГ", items: [
       { id: "products", label: "Товары", hint: "Карточки и остатки", icon: "▦" },
       { id: "categories", label: "Категории", hint: "Структура каталога", icon: "▤" },
-      { id: "popular", label: "Подборки", hint: "Популярные позиции", icon: "✧" },
+      { id: "popular", label: "Главные товары", hint: "Подборка для главной страницы", icon: "✧" },
     ] },
     { title: "ВИТРИНА", items: [
       { id: "slider", label: "Главная страница", hint: "Баннеры и блоки", icon: "▣" },
@@ -1881,51 +1914,44 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Orders */}
-        {/* Popular Products */}
         {activeTab === "popular" && (
-          <div className="bg-bg-white rounded-xl border border-border p-5">
-            <h2 className="font-bold text-text-dark mb-4">Популярные товары (до 8 штук)</h2>
-            <p className="text-text-gray text-sm mb-4">Выберите товары, которые будут отображаться на главной странице в разделе «Популярные товары».</p>
-            <div className="space-y-3 mb-6">
-              {products.filter(p => p.isFeatured).length === 0 && <p className="text-text-gray text-sm italic">Пока не выбрано ни одного популярного товара</p>}
-              {products.filter(p => p.isFeatured).map((prod) => (
-                <div key={prod.id} className="flex items-center gap-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                  <svg className="w-5 h-5 text-yellow-500 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                  {prod.image && <img src={prod.image} alt="" className="w-10 h-10 rounded object-cover" />}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-text-dark truncate">{prod.name}</p>
-                    <p className="text-xs text-text-gray">{prod.price.toLocaleString("ru-RU")} ₽ — {prod.category?.name}</p>
-                  </div>
-                  <button onClick={async () => {
-                    await fetch("/api/admin/products", { method: "PUT", headers: hdrs(), body: JSON.stringify({ id: prod.id, name: prod.name, description: prod.description, price: prod.price, oldPrice: prod.oldPrice, image: prod.image, image2: prod.image2, image3: prod.image3, image4: prod.image4, inStock: prod.inStock, brand: prod.brand, color: prod.color, productType: prod.productType, categoryId: prod.categoryId, isFeatured: false }) });
-                    fetchData();
-                  }} className="text-danger hover:underline text-sm flex-shrink-0">Убрать</button>
-                </div>
-              ))}
+          <section className="space-y-5 rounded-xl border border-border bg-bg-white p-5">
+            <div>
+              <h2 className="font-bold text-text-dark">На главной · {featuredProducts.length}/8</h2>
+              {featuredProducts.length === 0 && <p className="mt-1 text-sm text-text-gray">Пока подборка пуста, на главной видны новинки с фотографиями.</p>}
             </div>
-            {products.filter(p => p.isFeatured).length < 8 && (
-              <div>
-                <h3 className="font-medium text-text-dark text-sm mb-2">Добавить товар ({products.filter(p => p.isFeatured).length}/8)</h3>
-                <div className="max-h-64 overflow-y-auto border border-border rounded-lg divide-y divide-border/50">
-                  {products.filter(p => !p.isFeatured).map((prod) => (
-                    <div key={prod.id} className="flex items-center gap-3 p-2.5 hover:bg-bg-light cursor-pointer" onClick={async () => {
-                      if (products.filter(p => p.isFeatured).length >= 8) { alert("Максимум 8 популярных товаров"); return; }
-                      await fetch("/api/admin/products", { method: "PUT", headers: hdrs(), body: JSON.stringify({ id: prod.id, name: prod.name, description: prod.description, price: prod.price, oldPrice: prod.oldPrice, image: prod.image, image2: prod.image2, image3: prod.image3, image4: prod.image4, inStock: prod.inStock, brand: prod.brand, color: prod.color, productType: prod.productType, categoryId: prod.categoryId, isFeatured: true }) });
-                      fetchData();
-                    }}>
-                      {prod.image && <img src={prod.image} alt="" className="w-8 h-8 rounded object-cover" />}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-text-dark truncate">{prod.name}</p>
-                        <p className="text-xs text-text-gray">{prod.price.toLocaleString("ru-RU")} ₽</p>
-                      </div>
-                      <span className="text-primary text-sm">+ Добавить</span>
-                    </div>
-                  ))}
-                </div>
+            {featuredError && <p role="alert" className="text-sm text-red-700">{featuredError}</p>}
+            {featuredProducts.length > 0 && (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {featuredProducts.map((product) => (
+                  <li key={product.id} className="flex items-center gap-3 p-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {product.image && <img src={resolveImageSrc(product.image)} alt="" className="h-10 w-10 rounded object-contain" />}
+                    <span className="min-w-0 flex-1 text-sm font-medium">{product.name}</span>
+                    <button type="button" disabled={featuredUpdating} onClick={() => void updateFeatured(product.id, false)} className="text-sm text-danger hover:underline disabled:opacity-50">Убрать</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {featuredProducts.length < 8 && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium">
+                  Найти товар для главной
+                  <input type="search" value={featuredSearch} onChange={(event) => setFeaturedSearch(event.target.value)} className="mt-1 block w-full rounded-lg border border-border px-3 py-2" />
+                </label>
+                {featuredCandidates.length ? (
+                  <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                    {featuredCandidates.map((product) => (
+                      <li key={product.id} className="flex items-center justify-between gap-3 p-3 text-sm">
+                        <span>{product.name}</span>
+                        <button type="button" disabled={featuredUpdating} onClick={() => void updateFeatured(product.id, true)} className="shrink-0 font-semibold text-primary hover:underline disabled:opacity-50">Добавить</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-text-gray">Товары не найдены.</p>}
               </div>
             )}
-          </div>
+          </section>
         )}
 
         {/* Site Editor */}

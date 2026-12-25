@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTokenFromRequest, verifyToken } from "@/lib/auth";
 import { dispatchOutboxEvent } from "@/lib/delivery-outbox";
+import { getAdminMailSettings } from "@/lib/email";
 
 function isAdmin(request: Request): boolean {
   const token = getTokenFromRequest(request);
@@ -70,10 +71,11 @@ export async function GET(request: NextRequest) {
     })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+  const mail = getAdminMailSettings();
   return NextResponse.json({
     items,
     integrationConfigured: Boolean(process.env.RUCRM_API_URL && process.env.CLOUDSTUFF_INTEGRATION_SECRET),
-    notificationConfigured: Boolean(process.env.ADMIN_EMAIL && process.env.SMTP_SERVICE_URL && process.env.SMTP_API_KEY),
+    notificationConfigured: Boolean(mail.notificationEmail && mail.configured),
   });
 }
 

@@ -1,6 +1,7 @@
 import { getTokenFromRequest, verifyToken } from "@/lib/auth";
 import { getAdminMailSettings, sendAdminMessage } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
+import { isInboxConfigured, readAdminInbox } from "@/lib/admin-inbox";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const headers = { "Cache-Control": "no-store" };
@@ -18,7 +19,32 @@ function error(message: string, status: number) {
 
 export async function GET(request: Request) {
   if (!await isAdmin(request)) return error("Нет доступа", 401);
-  return Response.json(getAdminMailSettings(), { headers });
+  const query = new URL(request.url).searchParams;
+  if (query.get("view") !== "inbox") {
+    return Response.json({ ...getAdminMailSettings(), inboxConfigured: isInboxConfigured() }, { headers });
+  }
+
+  const uid = query.get("uid");
+  const uidValidity = query.get("uidValidity");
+  const before = query.get("before");
+  const validNumber = (value: string) => /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 0xffffffff;
+  if ((uid !== null && (!validNumber(uid) || !uidValidity || !validNumber(uidValidity))) ||
+      (before !== null && (!validNumber(before) || uid !== null))) {
+    return error("Некорректный запрос к ящику", 400);
+  }
+
+  try {
+    const result = await readAdminInbox({
+      uid: uid === null ? undefined : Number(uid),
+      uidValidity: uidValidity || undefined,
+      before: before === null ? undefined : Number(before),
+    });
+    if ("stale" in result) return error("Ящик изменился. Обновите список входящих.", 409);
+    if ("missing" in result) return error("Письмо не найдено", 404);
+    return Response.json(result, { headers });
+  } catch {
+    return error("Не удалось прочитать входящие. Проверьте подключение к IMAP.", 502);
+  }
 }
 
 export async function POST(request: Request) {

@@ -46,7 +46,7 @@ interface CategoryItem {
   _count: { products: number };
 }
 
-export function SortableCategories({ categories }: { categories: CategoryItem[] }) {
+export function SortableCategories({ categories, compact = false }: { categories: CategoryItem[]; compact?: boolean }) {
   const { editing, token } = useInlineEdit();
 
   const handleReorder = async (orderedIds: string[]) => {
@@ -61,8 +61,17 @@ export function SortableCategories({ categories }: { categories: CategoryItem[] 
     <SortableList
       items={categories}
       onReorder={handleReorder}
-      className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4"
-      renderItem={(cat, i) => (
+      className={compact ? "flex gap-2 overflow-x-auto pb-2 md:flex-wrap" : "grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4"}
+      itemClassName={compact ? "shrink-0" : undefined}
+      renderItem={(cat, i) => compact ? (
+        <Link
+          href={editing ? "#" : `/catalog/${cat.slug}`}
+          onClick={editing ? (event) => event.preventDefault() : undefined}
+          className="block rounded-lg border border-[#dfe7eb] bg-white px-3 py-2.5 text-sm font-semibold text-[#142e39] hover:border-[#6094a7]"
+        >
+          {cat.name}
+        </Link>
+      ) : (
         <Link
           key={cat.id}
           href={editing ? "#" : `/catalog/${cat.slug}`}

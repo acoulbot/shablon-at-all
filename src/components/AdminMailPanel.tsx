@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import AdminInbox from "./AdminInbox";
 
 export interface MailDraft {
   to: string;
@@ -12,9 +13,13 @@ interface MailSettings {
   configured: boolean;
   senderEmail: string;
   notificationEmail: string;
+  inboxConfigured: boolean;
 }
 
-export default function AdminMailPanel({ token, draft }: { token: string; draft: MailDraft | null }) {
+export default function AdminMailPanel({ token, draft: initialDraft }: { token: string; draft: MailDraft | null }) {
+  const [view, setView] = useState<"inbox" | "compose">(initialDraft ? "compose" : "inbox");
+  const [draft, setDraft] = useState(initialDraft);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [settings, setSettings] = useState<MailSettings | null>(null);
   const [settingsError, setSettingsError] = useState("");
   const [notice, setNotice] = useState<{ text: string; success: boolean } | null>(null);
@@ -85,8 +90,21 @@ export default function AdminMailPanel({ token, draft }: { token: string; draft:
           </div>
         </dl>
       )}
-      {settings && !settings.configured && <p role="alert" className="text-sm text-red-700">Почтовый сервис не настроен.</p>}
-      <form onSubmit={send} className="space-y-4">
+      <div className="flex gap-2">
+        <button type="button" aria-pressed={view === "inbox"} onClick={() => setView("inbox")} className="rounded-lg border border-border px-3 py-2 text-sm aria-pressed:bg-bg-light aria-pressed:font-bold">Входящие</button>
+        <button type="button" aria-pressed={view === "compose"} onClick={() => setView("compose")} className="rounded-lg border border-border px-3 py-2 text-sm aria-pressed:bg-bg-light aria-pressed:font-bold">Написать письмо</button>
+      </div>
+      {view === "inbox" && settings && (settings.inboxConfigured ? (
+        <AdminInbox token={token} onReply={(replyDraft) => {
+          setDraft(replyDraft);
+          setDraftVersion((version) => version + 1);
+          setNotice(null);
+          setView("compose");
+        }} />
+      ) : <p className="text-sm text-text-gray">Входящий ящик не подключён. Чтобы получать письма, задайте настройки IMAP на сервере.</p>)}
+      <div hidden={view !== "compose"}>
+      {settings && !settings.configured && <p role="alert" className="mb-3 text-sm text-red-700">Отправка почты не настроена.</p>}
+      <form key={draftVersion} onSubmit={send} className="space-y-4">
         <fieldset disabled={sending} className="space-y-4">
           <label className="block space-y-1 text-sm font-medium">
             <span>Кому</span>
@@ -106,6 +124,7 @@ export default function AdminMailPanel({ token, draft }: { token: string; draft:
         </fieldset>
         {notice && <p role={notice.success ? "status" : "alert"} className={`text-sm ${notice.success ? "text-emerald-700" : "text-red-700"}`}>{notice.text}</p>}
       </form>
+      </div>
     </section>
   );
 }
