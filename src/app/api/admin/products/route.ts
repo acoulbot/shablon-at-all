@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
 import { slugify } from "@/lib/slugify";
 import { autoCategorize } from "@/lib/auto-categorize";
+import { revalidatePath } from "next/cache";
 
 function checkAdmin(request: Request): boolean {
   const token = getTokenFromRequest(request);
@@ -18,6 +19,29 @@ export async function GET(request: Request) {
     include: { category: true },
   });
   return Response.json(products);
+}
+
+export async function PATCH(request: Request) {
+  if (!checkAdmin(request)) return Response.json({ error: "Нет доступа" }, { status: 401 });
+  const body = await request.json().catch(() => null);
+  if (typeof body?.id !== "string" || typeof body.isFeatured !== "boolean") {
+    return Response.json({ error: "Укажите товар и видимость на главной" }, { status: 400 });
+  }
+
+  const { id, isFeatured } = body as { id: string; isFeatured: boolean };
+  const status = await prisma.$transaction(async (transaction) => {
+    const product = await transaction.product.findUnique({ where: { id }, select: { isFeatured: true } });
+    if (!product) return 404;
+    if (product.isFeatured === isFeatured) return 200;
+    if (isFeatured && await transaction.product.count({ where: { isFeatured: true } }) >= 8) return 409;
+    await transaction.product.update({ where: { id }, data: { isFeatured } });
+    return 200;
+  });
+  if (status === 404) return Response.json({ error: "Товар не найден" }, { status });
+  if (status === 409) return Response.json({ error: "На главной можно показать до 8 товаров" }, { status });
+
+  revalidatePath("/");
+  return Response.json({ isFeatured });
 }
 
 export async function POST(request: Request) {

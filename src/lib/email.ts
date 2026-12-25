@@ -1,7 +1,11 @@
 const SMTP_URL = process.env.SMTP_SERVICE_URL || "";
 const SMTP_KEY = process.env.SMTP_API_KEY || "";
 const FROM_EMAIL = process.env.SMTP_FROM_EMAIL || "noreply@cloudstuff.ru";
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
+function orderNotificationRecipients() {
+  const configured = process.env.CLOUDSTUFF_ORDER_NOTIFICATION_EMAILS?.trim() ||
+    process.env.CLOUDSTUFF_ORDER_NOTIFICATION_EMAIL?.trim() || process.env.ADMIN_EMAIL || "";
+  return [...new Set(configured.split(",").map((address) => address.trim()).filter(Boolean))];
+}
 
 async function sendEmail(to: string, subject: string, html: string): Promise<void> {
   if (!SMTP_URL || !SMTP_KEY || !to) {
@@ -50,8 +54,14 @@ export function getAdminMailSettings() {
   return {
     configured: Boolean(SMTP_URL && SMTP_KEY && FROM_EMAIL),
     senderEmail: FROM_EMAIL,
-    notificationEmail: ADMIN_EMAIL,
+    notificationEmail: orderNotificationRecipients().join(", "),
   };
+}
+
+async function notifyAdministration(subject: string, html: string): Promise<void> {
+  const recipients = orderNotificationRecipients();
+  if (!recipients.length) throw new Error("Не задан адрес уведомлений администрации");
+  await Promise.all(recipients.map((address) => sendEmail(address, subject, html)));
 }
 
 export async function sendAdminMessage(to: string, subject: string, message: string): Promise<void> {
@@ -76,7 +86,6 @@ interface LeadNotificationPayload {
 }
 
 export async function sendAdminLeadNotification(payload: LeadNotificationPayload): Promise<void> {
-  if (!ADMIN_EMAIL) throw new Error("Не задан ADMIN_EMAIL: уведомление не отправлено");
   const lead = payload.lead;
   const kindLabels: Record<string, string> = {
     order: "Новый заказ",
@@ -103,7 +112,7 @@ export async function sendAdminLeadNotification(payload: LeadNotificationPayload
     ${typeof lead.total === "number" ? `<p style="text-align:right;font-size:16px;"><strong>Итого: ${lead.total.toLocaleString("ru-RU")} ₽</strong></p>` : ""}
     ${lead.comment ? `<p style="font-size:14px;color:#334155;"><strong>Комментарий:</strong><br/>${escapeHtml(lead.comment)}</p>` : ""}
   `);
-  await sendEmail(ADMIN_EMAIL, `${title} — CloudStuff`, html);
+  await notifyAdministration(`${title} — CloudStuff`, html);
 }
 
 export async function sendVerificationCode(email: string, code: string): Promise<void> {
@@ -163,7 +172,7 @@ export async function sendAdminNewOrder(
     </div>
   `);
 
-  await sendEmail(ADMIN_EMAIL, `Новый заказ #${orderId.slice(0, 8)} — CloudStuff`, html);
+  await notifyAdministration(`Новый заказ #${orderId.slice(0, 8)} — CloudStuff`, html);
 }
 
 const STATUS_LABELS: Record<string, string> = {

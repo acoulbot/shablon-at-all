@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+:root {
+  --font-inter: "Inter Variable";
+  --font-manrope: "Manrope Variable";
+}
+
 @theme inline {
   --color-primary: #7BA3B8;
   --color-primary-dark: #5A8A9F;

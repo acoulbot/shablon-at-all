@@ -1,22 +1,9 @@
 import type { Metadata } from "next";
-import { Inter, Manrope } from "next/font/google";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
 import "./globals.css";
 import ClientShell from "@/components/ClientShell";
 import { InlineEditProvider } from "@/components/InlineEdit";
-
-const inter = Inter({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  weight: ["600", "700", "800"],
-  variable: "--font-manrope",
-  display: "swap",
-});
 
 const IS_STAGING = ["1", "true"].includes((process.env.STAGING_MODE || "").toLowerCase());
 
@@ -61,7 +48,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ru" className={`h-full antialiased ${inter.variable} ${manrope.variable}`}>
+    <html lang="ru" className="h-full antialiased">
       <head>
         {!IS_STAGING && process.env.NEXT_PUBLIC_GA_ID && (
           <>
